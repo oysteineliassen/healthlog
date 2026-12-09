@@ -40,6 +40,14 @@ data class ScreenshotDay(
         bodyBatteryMin = other.bodyBatteryMin ?: bodyBatteryMin
     )
 
+    /** true når denne listen skulle gitt flere tall for dagen enn den gjorde. */
+    fun isIncomplete(screen: GarminScreen): Boolean = when (screen) {
+        GarminScreen.SLEEP -> sleepScore == null
+        GarminScreen.HRV -> hrvMs == null
+        GarminScreen.STRESS -> stress == null
+        GarminScreen.BODY_BATTERY -> bodyBatteryMax == null || bodyBatteryMin == null
+    }
+
     val isEmpty: Boolean
         get() = listOf(sleepScore, sleepMinutes, hrvMs, stress, bodyBatteryMax, bodyBatteryMin).all { it == null }
 }

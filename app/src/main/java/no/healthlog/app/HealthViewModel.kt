@@ -16,7 +16,6 @@ import no.healthlog.app.garmin.summarizeGarminFiles
 import no.healthlog.app.screenshot.ScreenshotDay
 import no.healthlog.app.screenshot.ScreenshotOcr
 import no.healthlog.app.screenshot.mergeScreenshotDays
-import no.healthlog.app.screenshot.parseGarminScreenshot
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.time.ZoneId
@@ -170,7 +169,7 @@ class HealthViewModel(
         viewModelScope.launch {
             try {
                 val parsed = withContext(Dispatchers.IO) {
-                    uris.map { uri -> parseGarminScreenshot(ScreenshotOcr.readLines(appContext, uri)) }
+                    uris.map { uri -> ScreenshotOcr.readScreenshot(appContext, uri) }
                 }
                 screenshotUnreadable = parsed.count { it.screen == null || it.days.isEmpty() }
                 val merged = mergeScreenshotDays(parsed)
