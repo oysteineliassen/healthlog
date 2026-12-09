@@ -18,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      # Ny nøkkel for Gradle-mellomlagringen: den gamle husket et nettverksbrudd som
+      # "KSP-pluginen finnes ikke", og hvert bygg feilet etter det.
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: v2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
