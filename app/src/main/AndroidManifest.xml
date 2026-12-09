@@ -39,6 +39,12 @@
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@style/Theme.HealthLog">
+
+        <!-- Ber Play-tjenester laste ned tekstgjenkjenningen når appen installeres. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
+
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTop"
@@ -65,6 +71,13 @@
                 <data android:mimeType="application/x-zip-compressed" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/vnd.ant.fit" />
+            </intent-filter>
+            <!-- "Del til HealthLog" for skjermbilder fra Garmin Connect (hurtigregistrering). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

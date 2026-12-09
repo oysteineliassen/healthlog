@@ -110,6 +110,10 @@ dependencies {
 
     implementation("com.android.billingclient:billing-ktx:7.1.1")
     implementation("com.google.firebase:firebase-crashlytics:19.3.0")
+    // Tekstgjenkjenning på telefonen for hurtigregistrering fra Garmin-skjermbilder.
+    // Modellen hentes av Google Play-tjenester (se meta-data i manifestet), så APK-en
+    // blir ikke stor.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

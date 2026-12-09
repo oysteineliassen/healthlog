@@ -843,4 +843,13 @@
     <string name="unsaved_body">Du har endringer som ikke er lagret.</string>
     <string name="unsaved_body_invalid">Du har endringer som ikke er lagret, men noen felt har feil og må rettes før du kan lagre.</string>
     <string name="unsaved_discard">Forkast</string>
+    <string name="screenshot_title">Hurtigregistrering</string>
+    <string name="screenshot_intro">Tallene er lest fra skjermbildene fra Garmin Connect. Sjekk at de stemmer, fjern haken på dager du ikke vil lagre, og trykk Lagre.</string>
+    <string name="screenshot_unreadable">%1$d bilde(r) ble ikke gjenkjent som en ukesliste fra Garmin (Søvn, Pulsvariasjon, Stress eller Body Battery).</string>
+    <string name="screenshot_save_days">Lagre %1$d dager</string>
+    <string name="screenshot_was">var</string>
+    <string name="screenshot_reading">Leser skjermbildene …</string>
+    <string name="screenshot_none_found">Fant ingen tall i skjermbildene. Bruk ukeslistene i Garmin Connect (7d) for Søvn, Pulsvariasjon, Stress eller Body Battery.</string>
+    <string name="screenshot_ocr_failed">Kunne ikke lese skjermbildene: %1$s. Er tekstgjenkjenningen nettopp installert, prøv igjen om litt.</string>
+    <string name="screenshot_saved">Lagret %1$d dager fra skjermbildene</string>
 </resources>

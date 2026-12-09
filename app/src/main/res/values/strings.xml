@@ -843,4 +843,13 @@
     <string name="unsaved_body">You have changes that are not saved.</string>
     <string name="unsaved_body_invalid">You have unsaved changes, but some fields have errors that must be fixed before you can save.</string>
     <string name="unsaved_discard">Discard</string>
+    <string name="screenshot_title">Quick import</string>
+    <string name="screenshot_intro">The numbers were read from your Garmin Connect screenshots. Check them, untick any day you do not want to save, and tap Save.</string>
+    <string name="screenshot_unreadable">%1$d image(s) were not recognised as a Garmin weekly list (Sleep, HRV, Stress or Body Battery).</string>
+    <string name="screenshot_save_days">Save %1$d days</string>
+    <string name="screenshot_was">was</string>
+    <string name="screenshot_reading">Reading the screenshots …</string>
+    <string name="screenshot_none_found">No numbers found in the screenshots. Use the weekly lists in Garmin Connect (7d) for Sleep, HRV, Stress or Body Battery.</string>
+    <string name="screenshot_ocr_failed">Could not read the screenshots: %1$s. If text recognition was just installed, try again shortly.</string>
+    <string name="screenshot_saved">Saved %1$d days from the screenshots</string>
 </resources>

@@ -14,6 +14,7 @@ import no.healthlog.app.ui.SectionTitle
 import no.healthlog.app.ui.SubPage
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.horizontalScroll
@@ -321,7 +322,8 @@ fun TodayScreen(
     refreshKey: Int = 0,
     fastingPeriods: List<FastingPeriod> = emptyList(),
     onWeigh: () -> Unit = {},
-    onRegister: () -> Unit = {}
+    onRegister: () -> Unit = {},
+    onQuickImport: () -> Unit = {}
 ) {
     val date = LocalDate.now().format(dateFormatter)
     val context = LocalContext.current
@@ -377,6 +379,9 @@ fun TodayScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(date, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FilledTonalIconButton(onClick = onQuickImport) {
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = stringResource(R.string.screenshot_title))
                 }
                 FilledTonalIconButton(onClick = onWeigh) {
                     Icon(Icons.Default.MonitorWeight, contentDescription = stringResource(R.string.action_weigh))

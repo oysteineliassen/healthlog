@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -22,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -52,6 +56,10 @@ fun HealthLogApp(
     var showBodyComposition by rememberSaveable { mutableStateOf(false) }
     val days by vm.days.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    // Hurtigregistrering: velg skjermbilder fra Garmin Connect (ingen tillatelser trengs).
+    val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        vm.importScreenshots(uris)
+    }
 
     // Widgetens "+"-knapp åpner appen med et flagg om at registrerings-dialogen skal
     // vises med det samme - forbrukes umiddelbart så det ikke trigger på nytt ved en
@@ -115,7 +123,9 @@ fun HealthLogApp(
     ) { padding ->
         Box(Modifier.padding(padding)) {
             val tabContent: @Composable () -> Unit = { when (tab) {
-                0 -> TodayScreen(todayEntry, days, billingManager, healthConnectManager, refreshKey = vm.refreshCount, fastingPeriods = vm.fastingPeriods, onWeigh = { showScale = true }, onRegister = { showEntry = true })
+                0 -> TodayScreen(todayEntry, days, billingManager, healthConnectManager, refreshKey = vm.refreshCount, fastingPeriods = vm.fastingPeriods, onWeigh = { showScale = true }, onRegister = { showEntry = true }, onQuickImport = {
+                    screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                })
                 1 -> TrendsScreen(days, billingManager)
                 2 -> HistoryScreen(
                     days = days,
@@ -169,6 +179,30 @@ fun HealthLogApp(
                 }.sortedByDescending { it.date }.take(10)
             )
         }
+    }
+
+    vm.screenshotImport?.let { found ->
+        ScreenshotImportPage(
+            found = found,
+            unreadable = vm.screenshotUnreadable,
+            existing = days,
+            onSave = { vm.saveScreenshotImport(it) },
+            onCancel = { vm.cancelScreenshotImport() }
+        )
+    }
+    if (vm.screenshotImportBusy) {
+        AlertDialog(
+            onDismissRequest = {},
+            confirmButton = {},
+            title = { Text(stringResource(R.string.screenshot_title)) },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(28.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text(stringResource(R.string.screenshot_reading))
+                }
+            }
+        )
     }
 
     if (showBodyComposition) {

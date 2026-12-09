@@ -101,7 +101,10 @@ class MainActivity : ComponentActivity() {
         if (importSharedFiles) {
             val shared = sharedFileUris(intent)
             if (shared.isNotEmpty()) {
-                ViewModelProvider(this, vmFactory)[HealthViewModel::class.java].importGarminFiles(shared)
+                val vm = ViewModelProvider(this, vmFactory)[HealthViewModel::class.java]
+                // Bilder er skjermbilder fra Garmin Connect, alt annet er Garmin-eksport.
+                if (intent.type?.startsWith("image/") == true) vm.importScreenshots(shared)
+                else vm.importGarminFiles(shared)
             }
         }
 

@@ -13,6 +13,10 @@ import kotlinx.coroutines.withContext
 import no.healthlog.app.garmin.decodeFit
 import no.healthlog.app.garmin.extractFitFiles
 import no.healthlog.app.garmin.summarizeGarminFiles
+import no.healthlog.app.screenshot.ScreenshotDay
+import no.healthlog.app.screenshot.ScreenshotOcr
+import no.healthlog.app.screenshot.mergeScreenshotDays
+import no.healthlog.app.screenshot.parseGarminScreenshot
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.time.ZoneId
@@ -143,6 +147,80 @@ class HealthViewModel(
             }
             val count = repo.importGarminDays(days)
             message = appContext.getString(R.string.garmin_import_done, count)
+            HealthWidgetProvider.requestUpdate(appContext)
+        }
+    }
+
+    /** Dagene som ble lest fra Garmin-skjermbilder og venter på at du godkjenner dem. */
+    var screenshotImport by mutableStateOf<List<ScreenshotDay>?>(null)
+        private set
+    var screenshotImportBusy by mutableStateOf(false)
+        private set
+    /** Antall bilder der appen ikke kjente igjen en Garmin-liste. */
+    var screenshotUnreadable by mutableStateOf(0)
+        private set
+
+    /**
+     * Hurtigregistrering: leser ukeslistene fra Garmin Connect (Søvn, Pulsvariasjon,
+     * Stress, Body Battery) på skjermbildene og viser dem for godkjenning før lagring.
+     */
+    fun importScreenshots(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        screenshotImportBusy = true
+        viewModelScope.launch {
+            try {
+                val parsed = withContext(Dispatchers.IO) {
+                    uris.map { uri -> parseGarminScreenshot(ScreenshotOcr.readLines(appContext, uri)) }
+                }
+                screenshotUnreadable = parsed.count { it.screen == null || it.days.isEmpty() }
+                val merged = mergeScreenshotDays(parsed)
+                if (merged.isEmpty()) {
+                    message = appContext.getString(R.string.screenshot_none_found)
+                } else {
+                    screenshotImport = merged
+                }
+            } catch (e: Exception) {
+                FirebaseCrashlytics.getInstance().recordException(e)
+                message = appContext.getString(R.string.screenshot_ocr_failed, e.message ?: e::class.simpleName)
+            } finally {
+                screenshotImportBusy = false
+            }
+        }
+    }
+
+    fun cancelScreenshotImport() {
+        screenshotImport = null
+    }
+
+    /**
+     * Lagrer de valgte dagene. Feltene merkes som manuelle, så en senere synk ikke tar dem.
+     * Søvnlengde fylles bare inn der Health Connect ikke allerede har gitt den.
+     */
+    fun saveScreenshotImport(selected: List<ScreenshotDay>) {
+        screenshotImport = null
+        safeLaunch {
+            selected.forEach { d ->
+                val date = d.date.toString()
+                val old = repo.get(date)
+                val sleepMinutes = d.sleepMinutes?.takeIf { old?.sleepMinutes == null }
+                val overrides = old.manualOverrideSet().toMutableSet().apply {
+                    if (d.hrvMs != null) add("hrvMs")
+                    if (sleepMinutes != null) add("sleepMinutes")
+                }
+                repo.upsert(
+                    (old ?: HealthDay(date = date)).copy(
+                        sleepScore = d.sleepScore ?: old?.sleepScore,
+                        sleepMinutes = sleepMinutes ?: old?.sleepMinutes,
+                        hrvMs = d.hrvMs ?: old?.hrvMs,
+                        stress = d.stress ?: old?.stress,
+                        bodyBatteryMax = d.bodyBatteryMax ?: old?.bodyBatteryMax,
+                        bodyBatteryMin = d.bodyBatteryMin ?: old?.bodyBatteryMin,
+                        manualOverrides = overrides.toManualOverridesString(),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            message = appContext.getString(R.string.screenshot_saved, selected.size)
             HealthWidgetProvider.requestUpdate(appContext)
         }
     }
