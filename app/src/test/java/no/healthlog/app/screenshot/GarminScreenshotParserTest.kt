@@ -99,6 +99,22 @@ class GarminScreenshotParserTest {
     }
 
     @Test
+    fun bodyBatteryKeepsTheHighValueWhenTheLowOneIsMissing() {
+        // Tekstgjenkjenningen fant ikke det ensifrede "9" på første kort.
+        val lines = listOf(line("Body Battery", 104, 203, w = 200)) +
+            dayLabel("onsdag", "9. desember", 695) + listOf(
+                line("65", 584, 695, w = 32), line("Høyt", 563, 737, w = 52), line("Lavt", 774, 737, w = 48)
+            ) + dayLabel("tirsdag", "8. desember", 874) + listOf(
+                line("40", 584, 874, w = 32), line("Høyt", 563, 916, w = 52), line("5", 806, 874, w = 16), line("Lavt", 774, 916, w = 48)
+            )
+        val byDate = parseGarminScreenshot(lines, today).days.associateBy { it.date }
+        assertEquals(65, byDate[LocalDate.of(2026, 12, 9)]!!.bodyBatteryMax)
+        assertNull(byDate[LocalDate.of(2026, 12, 9)]!!.bodyBatteryMin)
+        assertEquals(40, byDate[LocalDate.of(2026, 12, 8)]!!.bodyBatteryMax)
+        assertEquals(5, byDate[LocalDate.of(2026, 12, 8)]!!.bodyBatteryMin)
+    }
+
+    @Test
     fun mergesScreenshotsPerDay() {
         val d = LocalDate.of(2026, 12, 9)
         val merged = mergeScreenshotDays(

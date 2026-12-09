@@ -118,12 +118,25 @@ fun parseGarminScreenshot(lines: List<OcrLine>, today: LocalDate = LocalDate.now
                 ScreenshotDay(date, stress = stress)
             }
             GarminScreen.BODY_BATTERY -> {
-                // Høyt står til venstre for lavt.
                 val numbers = inCard.mapNotNull { l -> plainNumber(l.text)?.let { l.centerX to it } }
                     .filter { it.second in 0..100 }
                     .sortedBy { it.first }
-                if (numbers.size >= 2) ScreenshotDay(date, bodyBatteryMax = numbers.first().second, bodyBatteryMin = numbers.last().second)
-                else ScreenshotDay(date)
+                // Hvert tall hører til etiketten ("Høyt"/"Lavt") rett under det. Da blir et
+                // tall riktig plassert selv om tekstgjenkjenningen mistet det andre (et
+                // ensifret "9" blir lett borte).
+                val highLabel = inCard.firstOrNull { it.text.trim().lowercase() in setOf("høyt", "high") }
+                val lowLabel = inCard.firstOrNull { it.text.trim().lowercase() in setOf("lavt", "low") }
+                if (highLabel != null && lowLabel != null) {
+                    val (high, low) = numbers.partition { (x, _) ->
+                        kotlin.math.abs(x - highLabel.centerX) <= kotlin.math.abs(x - lowLabel.centerX)
+                    }
+                    ScreenshotDay(date, bodyBatteryMax = high.firstOrNull()?.second, bodyBatteryMin = low.lastOrNull()?.second)
+                } else if (numbers.size >= 2) {
+                    // Uten etiketter: høyt står til venstre for lavt.
+                    ScreenshotDay(date, bodyBatteryMax = numbers.first().second, bodyBatteryMin = numbers.last().second)
+                } else {
+                    ScreenshotDay(date)
+                }
             }
         }
         day.takeUnless { it.isEmpty }

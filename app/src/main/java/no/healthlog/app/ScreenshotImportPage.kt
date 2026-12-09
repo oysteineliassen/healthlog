@@ -128,10 +128,10 @@ private fun valueLines(day: ScreenshotDay, old: HealthDay?): List<Pair<String, B
         },
         day.hrvMs?.let { line(stringResource(R.string.metric_label_hrv), "${it.toInt()} ms", old?.hrvMs?.let { o -> "${o.toInt()} ms" }) },
         day.stress?.let { line(stringResource(R.string.metric_label_stress), it.toString(), old?.stress?.toString()) },
-        if (day.bodyBatteryMax != null && day.bodyBatteryMin != null) {
+        if (day.bodyBatteryMax != null || day.bodyBatteryMin != null) {
             line(
                 stringResource(R.string.metric_label_body_battery),
-                "${day.bodyBatteryMax} / ${day.bodyBatteryMin}",
+                "${day.bodyBatteryMax ?: "–"} / ${day.bodyBatteryMin ?: "–"}",
                 old?.bodyBatteryMax?.let { "$it / ${old.bodyBatteryMin ?: "–"}" }
             )
         } else null
