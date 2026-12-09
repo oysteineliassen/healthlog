@@ -159,7 +159,14 @@ fun mergeScreenshotDays(parsed: List<ParsedScreenshot>): List<ScreenshotDay> =
         .map { (_, sameDate) -> sameDate.reduce { acc, d -> acc.merge(d) } }
         .sortedByDescending { it.date }
 
-private fun plainNumber(text: String): Int? = PLAIN_NUMBER.find(text.trim())?.groupValues?.get(1)?.toInt()
+// Et tall som står helt alene leses noen ganger som en bokstav som ligner ("9" -> "g").
+private val LOOKALIKE_DIGITS = mapOf('g' to 9, 'q' to 9, 'o' to 0, 'O' to 0, 'l' to 1, 'I' to 1, '|' to 1, 'S' to 5, 's' to 5, 'B' to 8, 'Z' to 2)
+
+private fun plainNumber(text: String): Int? {
+    val t = text.trim()
+    if (t.length == 1) LOOKALIKE_DIGITS[t[0]]?.let { return it }
+    return PLAIN_NUMBER.find(t)?.groupValues?.get(1)?.toInt()
+}
 
 private fun duration(text: String): Int? {
     val m = DURATION.find(text.trim().lowercase()) ?: return null

@@ -852,4 +852,7 @@
     <string name="screenshot_none_found">Fant ingen tall i skjermbildene. Bruk ukeslistene i Garmin Connect (7d) for Søvn, Pulsvariasjon, Stress eller Body Battery.</string>
     <string name="screenshot_ocr_failed">Kunne ikke lese skjermbildene: %1$s. Er tekstgjenkjenningen nettopp installert, prøv igjen om litt.</string>
     <string name="screenshot_saved">Lagret %1$d dager fra skjermbildene</string>
+    <string name="screenshot_tap_to_edit">Trykk på et tall for å rette det eller fylle inn et som mangler (rødt).</string>
+    <string name="screenshot_bb_high">Høyt</string>
+    <string name="screenshot_bb_low">Lavt</string>
 </resources>

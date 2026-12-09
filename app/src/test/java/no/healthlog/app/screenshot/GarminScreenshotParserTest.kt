@@ -115,6 +115,17 @@ class GarminScreenshotParserTest {
     }
 
     @Test
+    fun singleDigitReadAsLookalikeLetterIsStillUsed() {
+        val lines = listOf(line("Body Battery", 104, 203, w = 200)) +
+            dayLabel("onsdag", "9. desember", 695) + listOf(
+                line("65", 584, 695, w = 32), line("Høyt", 563, 737, w = 52), line("g", 806, 695, w = 16), line("Lavt", 774, 737, w = 48)
+            )
+        val day = parseGarminScreenshot(lines, today).days.single()
+        assertEquals(65, day.bodyBatteryMax)
+        assertEquals(9, day.bodyBatteryMin)
+    }
+
+    @Test
     fun mergesScreenshotsPerDay() {
         val d = LocalDate.of(2026, 12, 9)
         val merged = mergeScreenshotDays(

@@ -852,4 +852,7 @@
     <string name="screenshot_none_found">No numbers found in the screenshots. Use the weekly lists in Garmin Connect (7d) for Sleep, HRV, Stress or Body Battery.</string>
     <string name="screenshot_ocr_failed">Could not read the screenshots: %1$s. If text recognition was just installed, try again shortly.</string>
     <string name="screenshot_saved">Saved %1$d days from the screenshots</string>
+    <string name="screenshot_tap_to_edit">Tap a number to correct it or fill in a missing one (red).</string>
+    <string name="screenshot_bb_high">High</string>
+    <string name="screenshot_bb_low">Low</string>
 </resources>
