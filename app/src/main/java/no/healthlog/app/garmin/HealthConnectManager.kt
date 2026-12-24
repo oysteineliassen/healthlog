@@ -40,7 +40,7 @@ private const val KEY_OPTIONAL_ASKED = "hc_optional_permissions_asked_v3"
  * Det Health Connect faktisk kan gi oss fra Garmin: skritt, søvnvarighet, hvilepuls, vekt
  * og treningsøkter (varighet, en grov intensitetsvurdering, og treningstype - se
  * readRange() og mapExerciseType()). Body Battery og stress er Garmin-proprietære og
- * deles ikke via Health Connect - de forblir manuelle felt (se ManualEntryInput /
+ * deles ikke via Health Connect - de forblir manuelle felt (se DayForm /
  * EntryDialog / EditHistoryDialog). HRV hentes hvis en kilde har lagt den i Health
  * Connect (mange klokker/apper gjør det, Garmin ikke nødvendigvis) - ellers manuelt.
  */
@@ -528,7 +528,12 @@ class HealthConnectManager(private val context: Context) {
             weight = Mass.kilograms(weightKg),
             time = time,
             zoneOffset = zone.rules.getOffset(time),
-            metadata = Metadata.manualEntry()
+            // Fast id per dag: retter du vekta, oppdateres målingen i Health Connect i
+            // stedet for at det legges inn en til.
+            metadata = Metadata.manualEntry(
+                clientRecordId = "healthlog-weight-$date",
+                clientRecordVersion = System.currentTimeMillis()
+            )
         )
         client.insertRecords(listOf(record))
     }

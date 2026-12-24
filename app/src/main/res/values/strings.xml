@@ -855,4 +855,9 @@
     <string name="screenshot_tap_to_edit">Tap a number to correct it or fill in a missing one (red).</string>
     <string name="screenshot_bb_high">High</string>
     <string name="screenshot_bb_low">Low</string>
+    <string name="screenshot_keeps">keeping</string>
+    <string name="screenshot_left_out">%1$s – left out</string>
+    <string name="screenshot_unfinished">The day is not over, so stress and Body Battery may still change.</string>
+    <string name="screenshot_include_unfinished">Include them anyway</string>
+    <string name="screenshot_edit_hint">An empty field means the number is not saved.</string>
 </resources>

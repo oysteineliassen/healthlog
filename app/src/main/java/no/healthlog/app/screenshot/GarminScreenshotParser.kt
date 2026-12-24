@@ -1,6 +1,10 @@
 package no.healthlog.app.screenshot
 
+import no.healthlog.app.data.HealthDay
+import no.healthlog.app.data.manualOverrideSet
+import no.healthlog.app.data.toManualOverridesString
 import java.time.LocalDate
+import kotlin.math.abs
 
 /**
  * Leser ukeslistene i Garmin Connect (Søvn, Pulsvariasjonsstatus, Stress, Body Battery)
@@ -9,6 +13,8 @@ import java.time.LocalDate
  *
  * Hvert dagskort har en ukedag og en dato ("9. desember") til venstre og tallene til
  * høyre. Datoene er ankere: alt som står i samme kort som en dato hører til den dagen.
+ * Har listen to tall per dag, avgjør etikettene i kortene ("Høyt"/"Lavt" osv.) hvilken
+ * kolonne som er hvilken - et tall som ikke ble lest skal aldri erstattes av naboen.
  */
 
 /** Én tekstlinje fra tekstgjenkjenningen, med plassering i piksler. */
@@ -17,9 +23,12 @@ data class OcrLine(val text: String, val left: Int, val top: Int, val right: Int
     val centerY: Int get() = (top + bottom) / 2
 }
 
+/** Et utsnitt av bildet, i piksler. */
+data class Region(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
 enum class GarminScreen { SLEEP, HRV, STRESS, BODY_BATTERY }
 
-/** Verdiene for én dag. Null = ikke på dette skjermbildet. */
+/** Verdiene for én dag. Null = ikke på skjermbildet, eller ikke lest. */
 data class ScreenshotDay(
     val date: LocalDate,
     val sleepScore: Int? = null,
@@ -29,7 +38,7 @@ data class ScreenshotDay(
     val bodyBatteryMax: Int? = null,
     val bodyBatteryMin: Int? = null
 ) {
-    /** Slår sammen to skjermbilder for samme dag; verdiene i [other] vinner der begge har en. */
+    /** Slår sammen to lesinger av samme dag; verdiene i [other] vinner der begge har en. */
     fun merge(other: ScreenshotDay) = ScreenshotDay(
         date = date,
         sleepScore = other.sleepScore ?: sleepScore,
@@ -50,10 +59,42 @@ data class ScreenshotDay(
 
     val isEmpty: Boolean
         get() = listOf(sleepScore, sleepMinutes, hrvMs, stress, bodyBatteryMax, bodyBatteryMin).all { it == null }
+
+    /**
+     * Stress og Body Battery gjelder hele døgnet, og er ikke ferdige før dagen er over.
+     * Søvnscore og HRV gjelder natten, og er endelige fra morgenen av.
+     */
+    val hasDaytimeValues: Boolean get() = stress != null || bodyBatteryMax != null || bodyBatteryMin != null
+
+    fun withoutDaytimeValues() = copy(stress = null, bodyBatteryMax = null, bodyBatteryMin = null)
+
+    /** Dagen med tallene fra skjermbildet lagt inn. Tall som mangler lar det gamle stå. */
+    fun applyTo(old: HealthDay?): HealthDay {
+        val base = old ?: HealthDay(date = date.toString())
+        val newSleep = sleepMinutes?.takeIf { base.sleepMinutes == null }
+        val overrides = old.manualOverrideSet() +
+            setOfNotNull("hrvMs".takeIf { hrvMs != null }, "sleepMinutes".takeIf { newSleep != null })
+        return base.copy(
+            sleepScore = sleepScore ?: base.sleepScore,
+            sleepMinutes = newSleep ?: base.sleepMinutes,
+            hrvMs = hrvMs ?: base.hrvMs,
+            stress = stress ?: base.stress,
+            bodyBatteryMax = bodyBatteryMax ?: base.bodyBatteryMax,
+            bodyBatteryMin = bodyBatteryMin ?: base.bodyBatteryMin,
+            manualOverrides = overrides.toManualOverridesString()
+        )
+    }
 }
 
-/** Resultatet for ett skjermbilde: hvilken liste det var, og dagene som ble funnet. */
-data class ParsedScreenshot(val screen: GarminScreen?, val days: List<ScreenshotDay>)
+/**
+ * Resultatet for ett skjermbilde: hvilken liste det var, dagene som ble funnet (også de
+ * uten lesbare tall), og hvor på bildet tallene for hver dag står.
+ */
+data class ParsedScreenshot(
+    val screen: GarminScreen?,
+    val days: List<ScreenshotDay>,
+    val valueRegions: Map<LocalDate, Region> = emptyMap()
+)
 
 private val MONTHS = listOf(
     "jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des"
@@ -62,9 +103,18 @@ private val ENGLISH_MONTHS = mapOf("may" to 5, "oct" to 10, "dec" to 12)
 
 // "9. desember", "9. des.", "9 Dec" - men ikke "3.–9. des." i overskriften.
 private val DATE = Regex("""(?<![\d–-])(\d{1,2})\.?\s+([a-zæøå]{3,})\.?""")
-private val PLAIN_NUMBER = Regex("""^\D{0,2}(\d{1,3})$""")
+// Ringen ved siden av stresstallet kan bli lest som et tegn etter tallet ("18 O").
+private val PLAIN_NUMBER = Regex("""^\D{0,2}(\d{1,3})(?:\s+\D{1,2})?$""")
 private val MS_VALUE = Regex("""(\d{1,3})\s*ms""")
 private val DURATION = Regex("""^(\d{1,2})\s*[th](?:\s*(\d{1,2})\s*m(?:in)?)?$""")
+
+// Etikettene under tallene, brukt til å finne kolonnene.
+private val SCORE_LABEL = Regex("""^(poengsum|score)$""")
+private val DURATION_LABEL = Regex("""^(varighet|duration)$""")
+private val NIGHT_LABEL = Regex("""^(gjennomsnitt|over natten|overnight.*)$""")
+private val WEEK_LABEL = Regex("""^7\s?d.*$""")
+private val HIGH_LABEL = Regex("""^(høyt|high)$""")
+private val LOW_LABEL = Regex("""^(lavt|low)$""")
 
 fun detectScreen(lines: List<OcrLine>): GarminScreen? {
     val all = lines.joinToString("\n") { it.text.lowercase() }
@@ -88,13 +138,15 @@ internal fun parseDate(text: String, today: LocalDate): LocalDate? {
     val month = MONTHS.indexOfFirst { word.startsWith(it) }.takeIf { it >= 0 }?.plus(1)
         ?: ENGLISH_MONTHS.entries.firstOrNull { word.startsWith(it.key) }?.value
         ?: return null
-    val candidate = runCatching { LocalDate.of(today.year, month, day) }.getOrNull() ?: return null
-    return if (candidate.isAfter(today)) candidate.minusYears(1) else candidate
+    return listOf(today.year, today.year - 1)
+        .mapNotNull { year -> runCatching { LocalDate.of(year, month, day) }.getOrNull() }
+        .firstOrNull { !it.isAfter(today) }
 }
 
 fun parseGarminScreenshot(lines: List<OcrLine>, today: LocalDate = LocalDate.now()): ParsedScreenshot {
     val screen = detectScreen(lines) ?: return ParsedScreenshot(null, emptyList())
     val anchors = lines.mapNotNull { line -> parseDate(line.text, today)?.let { line to it } }
+        .distinctBy { it.second }
         .sortedBy { it.first.centerY }
     if (anchors.isEmpty()) return ParsedScreenshot(screen, emptyList())
 
@@ -104,52 +156,109 @@ fun parseGarminScreenshot(lines: List<OcrLine>, today: LocalDate = LocalDate.now
     val spacing = anchors.zipWithNext { a, b -> b.first.centerY - a.first.centerY }
         .filter { it > lineHeight }
         .minOrNull() ?: (lineHeight * 5)
+    val rightEdge = lines.maxOf { it.right }
 
-    val days = anchors.mapNotNull { (anchor, date) ->
-        val from = anchor.centerY - spacing * 0.6
-        val to = anchor.centerY + spacing * 0.4
-        val inCard = lines.filter { it !== anchor && it.centerY > from && it.centerY < to && it.left > anchor.right }
-        val day = when (screen) {
+    val regions = anchors.associate { (anchor, date) ->
+        date to Region(
+            left = anchor.right,
+            top = (anchor.centerY - spacing * 0.6).toInt(),
+            right = rightEdge,
+            bottom = (anchor.centerY + spacing * 0.4).toInt()
+        )
+    }
+    fun linesIn(r: Region) = lines.filter { it.centerY > r.top && it.centerY < r.bottom && it.left > r.left }
+    val cardLines = regions.values.flatMap(::linesIn)
+
+    val days = anchors.map { (_, date) ->
+        val inCard = linesIn(regions.getValue(date))
+        when (screen) {
             GarminScreen.SLEEP -> {
-                val score = inCard.firstNotNullOfOrNull { plainNumber(it.text) }?.takeIf { it in 0..100 }
+                val columns = Columns.of(cardLines, SCORE_LABEL, DURATION_LABEL)
+                val scores = inCard.mapNotNull { l -> plainNumber(l.text)?.takeIf { it in 0..100 }?.let { l.centerX to it } }
                 val minutes = inCard.firstNotNullOfOrNull { duration(it.text) }?.takeIf { it in 1..24 * 60 }
+                // Er varigheten feillest som et tall ("5t" -> "51"), står det i feil kolonne.
+                val score = if (columns != null) columns.first(scores) else scores.firstOrNull()?.second
                 ScreenshotDay(date, sleepScore = score, sleepMinutes = minutes)
             }
             GarminScreen.HRV -> {
-                // To verdier per dag: 7-dagers snitt (midten) og natten (lengst til høyre).
-                val night = inCard.mapNotNull { l -> MS_VALUE.find(l.text)?.let { l.centerX to it.groupValues[1].toInt() } }
-                    .maxByOrNull { it.first }?.second?.takeIf { it in 5..250 }
+                // 7-dagers snitt i midten, natten til høyre. Bare natten skal lagres.
+                val values = inCard.mapNotNull { l ->
+                    MS_VALUE.find(l.text)?.let { l.centerX to it.groupValues[1].toInt() }
+                }.filter { it.second in 5..250 }.sortedBy { it.first }
+                val columns = Columns.of(cardLines, WEEK_LABEL, NIGHT_LABEL)
+                val night = if (columns != null) columns.second(values) else values.takeIf { it.size >= 2 }?.last()?.second
                 ScreenshotDay(date, hrvMs = night?.toDouble())
             }
-            GarminScreen.STRESS -> {
-                val stress = inCard.firstNotNullOfOrNull { plainNumber(it.text) }?.takeIf { it in 0..100 }
-                ScreenshotDay(date, stress = stress)
-            }
+            GarminScreen.STRESS ->
+                ScreenshotDay(date, stress = inCard.firstNotNullOfOrNull { l -> plainNumber(l.text)?.takeIf { it in 0..100 } })
             GarminScreen.BODY_BATTERY -> {
-                val numbers = inCard.mapNotNull { l -> plainNumber(l.text)?.let { l.centerX to it } }
+                val values = inCard.mapNotNull { l -> (plainNumber(l.text) ?: lookalikeDigit(l.text))?.let { l.centerX to it } }
                     .filter { it.second in 0..100 }
                     .sortedBy { it.first }
-                // Hvert tall hører til etiketten ("Høyt"/"Lavt") rett under det. Da blir et
-                // tall riktig plassert selv om tekstgjenkjenningen mistet det andre (et
-                // ensifret "9" blir lett borte).
-                val highLabel = inCard.firstOrNull { it.text.trim().lowercase() in setOf("høyt", "high") }
-                val lowLabel = inCard.firstOrNull { it.text.trim().lowercase() in setOf("lavt", "low") }
-                if (highLabel != null && lowLabel != null) {
-                    val (high, low) = numbers.partition { (x, _) ->
-                        kotlin.math.abs(x - highLabel.centerX) <= kotlin.math.abs(x - lowLabel.centerX)
-                    }
-                    ScreenshotDay(date, bodyBatteryMax = high.firstOrNull()?.second, bodyBatteryMin = low.lastOrNull()?.second)
-                } else if (numbers.size >= 2) {
+                val columns = Columns.of(cardLines, HIGH_LABEL, LOW_LABEL)
+                when {
+                    columns != null ->
+                        ScreenshotDay(date, bodyBatteryMax = columns.first(values), bodyBatteryMin = columns.second(values))
                     // Uten etiketter: høyt står til venstre for lavt.
-                    ScreenshotDay(date, bodyBatteryMax = numbers.first().second, bodyBatteryMin = numbers.last().second)
-                } else {
-                    ScreenshotDay(date)
+                    values.size >= 2 ->
+                        ScreenshotDay(date, bodyBatteryMax = values.first().second, bodyBatteryMin = values.last().second)
+                    else -> ScreenshotDay(date)
                 }
             }
         }
-        day.takeUnless { it.isEmpty }
     }
-    return ParsedScreenshot(screen, days)
+    return ParsedScreenshot(screen, days, regions)
+}
+
+/** De to tallkolonnene i en liste, gitt ved midten av etikettene (medianen over kortene). */
+private class Columns(private val firstX: Int, private val secondX: Int) {
+    private fun isFirst(x: Int) = abs(x - firstX) <= abs(x - secondX)
+    fun first(values: List<Pair<Int, Int>>): Int? = values.firstOrNull { isFirst(it.first) }?.second
+    fun second(values: List<Pair<Int, Int>>): Int? = values.lastOrNull { !isFirst(it.first) }?.second
+
+    companion object {
+        fun of(lines: List<OcrLine>, first: Regex, second: Regex): Columns? {
+            fun column(label: Regex) = lines.filter { label.matches(it.text.trim().lowercase()) }
+                .map { it.centerX }.sorted().let { it.getOrNull(it.size / 2) }
+            return Columns(column(first) ?: return null, column(second) ?: return null)
+        }
+    }
+}
+
+/**
+ * Leser et skjermbilde med [read] (utsnitt - null er hele bildet - og forstørrelse gir
+ * linjer i bildets egne koordinater), og prøver igjen der tall mangler: først hele bildet
+ * i dobbel størrelse, så bare tallene for hver dag som fortsatt mangler noe, kraftig
+ * forstørret. Første lesing vinner alltid; nye forsøk fyller bare hull.
+ */
+fun readGarminScreenshot(
+    today: LocalDate = LocalDate.now(),
+    read: (region: Region?, scale: Int) -> List<OcrLine>
+): ParsedScreenshot {
+    val firstLines = read(null, 1)
+    var result = parseGarminScreenshot(firstLines, today)
+    val screen = result.screen ?: return result
+    fun incomplete() = result.days.filter { it.isIncomplete(screen) }
+
+    if (result.days.isEmpty() || incomplete().isNotEmpty()) {
+        val second = parseGarminScreenshot(read(null, 2), today)
+        if (second.screen == screen) result = fillHoles(result, second)
+    }
+    for (day in incomplete()) {
+        val region = result.valueRegions[day.date] ?: continue
+        val more = parseGarminScreenshot(firstLines + read(region, 4), today)
+        result = fillHoles(result, more.copy(days = more.days.filter { it.date == day.date }))
+    }
+    return result
+}
+
+private fun fillHoles(first: ParsedScreenshot, second: ParsedScreenshot): ParsedScreenshot {
+    val extra = second.days.associateBy { it.date }
+    val known = first.days.map { it.date }.toSet()
+    return first.copy(
+        days = first.days.map { day -> extra[day.date]?.merge(day) ?: day } + second.days.filter { it.date !in known },
+        valueRegions = second.valueRegions + first.valueRegions
+    )
 }
 
 /** Slår sammen dagene fra flere skjermbilder, én rad per dato, nyeste dato først. */
@@ -159,14 +268,15 @@ fun mergeScreenshotDays(parsed: List<ParsedScreenshot>): List<ScreenshotDay> =
         .map { (_, sameDate) -> sameDate.reduce { acc, d -> acc.merge(d) } }
         .sortedByDescending { it.date }
 
-// Et tall som står helt alene leses noen ganger som en bokstav som ligner ("9" -> "g").
-private val LOOKALIKE_DIGITS = mapOf('g' to 9, 'q' to 9, 'o' to 0, 'O' to 0, 'l' to 1, 'I' to 1, '|' to 1, 'S' to 5, 's' to 5, 'B' to 8, 'Z' to 2)
+// Et ensifret tall som står helt alene leses noen ganger som en bokstav som ligner
+// ("9" -> "g"). Bare for Body Battery: på stresslisten er en ensom "O" ringen, ikke 0.
+private val LOOKALIKE_DIGITS = mapOf(
+    "g" to 9, "q" to 9, "o" to 0, "O" to 0, "l" to 1, "I" to 1, "|" to 1, "S" to 5, "s" to 5, "B" to 8, "Z" to 2
+)
 
-private fun plainNumber(text: String): Int? {
-    val t = text.trim()
-    if (t.length == 1) LOOKALIKE_DIGITS[t[0]]?.let { return it }
-    return PLAIN_NUMBER.find(t)?.groupValues?.get(1)?.toInt()
-}
+private fun lookalikeDigit(text: String): Int? = LOOKALIKE_DIGITS[text.trim()]
+
+private fun plainNumber(text: String): Int? = PLAIN_NUMBER.find(text.trim())?.groupValues?.get(1)?.toInt()
 
 private fun duration(text: String): Int? {
     val m = DURATION.find(text.trim().lowercase()) ?: return null

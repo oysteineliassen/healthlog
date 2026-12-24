@@ -2,6 +2,8 @@ package no.healthlog.app.data
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import no.healthlog.app.garmin.GarminDayData
 import no.healthlog.app.garmin.mergeGarminDay
 
@@ -20,6 +22,17 @@ class HealthRepository(
 
     suspend fun upsert(day: HealthDay) =
         dao.upsert(day.copy(updatedAt = System.currentTimeMillis()))
+
+    /**
+     * Les-endre-skriv av én dag uten at noen andre slipper til imellom. Synken og skjemaet
+     * skriver til de samme radene, og uten låsen kunne den som leste først overskrive det
+     * den andre nettopp lagret. [change] returnerer null for å la dagen være.
+     */
+    suspend fun modify(date: String, change: (HealthDay?) -> HealthDay?) = writeLock.withLock {
+        val old = dao.get(date)
+        val new = change(old)
+        if (new != null && new != old) upsert(new)
+    }
 
     suspend fun delete(date: String) {
         dao.delete(date)
@@ -55,10 +68,8 @@ class HealthRepository(
         hrvMs: Double? = null,
         bodyFatPercent: Double? = null
     ) {
-        val old = dao.get(date)
-        val overrides = old.manualOverrideSet()
-
-        upsert(
+        modify(date) { old ->
+            val overrides = old.manualOverrideSet()
             (old ?: HealthDay(date = date)).copy(
                 steps = if ("steps" in overrides) old?.steps else (steps ?: old?.steps),
                 sleepMinutes = if ("sleepMinutes" in overrides) old?.sleepMinutes else (sleepMinutes ?: old?.sleepMinutes),
@@ -69,7 +80,7 @@ class HealthRepository(
                 // beskyttbar/redigerbar som før) - alltid overskrevet av ferskeste synk.
                 // HRV fra Health Connect fyller bare inn når dagen mangler HRV - en verdi du
                 // har registrert selv overskrives aldri.
-                hrvMs = old?.hrvMs ?: hrvMs,
+                hrvMs = if ("hrvMs" in overrides) old?.hrvMs else (old?.hrvMs ?: hrvMs),
                 // Kroppsfett registreres aldri manuelt - nyeste fra Health Connect gjelder.
                 bodyFatPercent = if ("bodyFatPercent" in overrides) old?.bodyFatPercent else (bodyFatPercent ?: old?.bodyFatPercent),
                 deepSleepMinutes = deepSleepMinutes ?: old?.deepSleepMinutes,
@@ -83,7 +94,7 @@ class HealthRepository(
                 trainingSessions = trainingSessions ?: old?.trainingSessions,
                 source = "health-connect"
             )
-        )
+        }
     }
 
     /**
@@ -92,9 +103,9 @@ class HealthRepository(
      * beskyttelsen for andre felt på samme dag.
      */
     suspend fun clearManualOverride(date: String, field: String) {
-        val old = dao.get(date) ?: return
-        val overrides = old.manualOverrideSet() - field
-        upsert(old.copy(manualOverrides = overrides.toManualOverridesString()))
+        modify(date) { old ->
+            old?.copy(manualOverrides = (old.manualOverrideSet() - field).toManualOverridesString())
+        }
     }
 
     /**
@@ -104,7 +115,7 @@ class HealthRepository(
     /** Fletter inn dager fra en Garmin-eksport (se garmin/GarminFitImport.kt). */
     suspend fun importGarminDays(days: List<GarminDayData>): Int {
         days.forEach { garmin ->
-            dao.upsert(mergeGarminDay(dao.get(garmin.date.toString()), garmin))
+            modify(garmin.date.toString()) { old -> mergeGarminDay(old, garmin) }
         }
         return days.size
     }
@@ -115,4 +126,8 @@ class HealthRepository(
         return stamped.size
     }
 
+    private companion object {
+        // Delt av alle instansene: appen og bakgrunnsjobben har hver sin repository.
+        val writeLock = Mutex()
+    }
 }

@@ -1,5 +1,6 @@
 package no.healthlog.app.screenshot
 
+import no.healthlog.app.data.HealthDay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -151,5 +152,104 @@ class GarminScreenshotParserTest {
         val parsed = parseGarminScreenshot(listOf(line("Hei", 0, 0)), today)
         assertNull(parsed.screen)
         assertTrue(parsed.days.isEmpty())
+    }
+
+    private val hrvLabels = { y: Int ->
+        listOf(
+            line("7 d gjenno", 404, y + 39), line("msnitt", 404, y + 77),
+            line("Gjennomsnitt", 663, y + 39, w = 160), line("over natten", 690, y + 77, w = 132)
+        )
+    }
+
+    @Test
+    fun missingNightlyHrvIsNeverReplacedByTheSevenDayAverage() {
+        val lines = listOf(line("Pulsvariasjonsstatus", 157, 204, w = 320)) +
+            dayLabel("onsdag", "9. des.", 610) + line("33 ms", 404, 595) + line("35 ms", 738, 595, w = 84) + hrvLabels(595) +
+            // Natten for 8. desember ble ikke lest - bare 7-dagerssnittet.
+            dayLabel("tirsdag", "8. des.", 805) + line("33 ms", 404, 790) + hrvLabels(790) +
+            dayLabel("mandag", "7. des.", 1000) + line("34 ms", 404, 985) + line("30 ms", 738, 985, w = 84) + hrvLabels(985)
+        val byDate = parseGarminScreenshot(lines, today).days.associateBy { it.date }
+        assertEquals(35.0, byDate[LocalDate.of(2026, 12, 9)]!!.hrvMs!!, 0.0)
+        assertNull(byDate[LocalDate.of(2026, 12, 8)]!!.hrvMs)
+        assertEquals(30.0, byDate[LocalDate.of(2026, 12, 7)]!!.hrvMs!!, 0.0)
+    }
+
+    @Test
+    fun loneHrvValueWithoutLabelsIsLeftOut() {
+        val lines = listOf(line("Pulsvariasjonsstatus", 157, 204, w = 320)) +
+            dayLabel("onsdag", "9. des.", 610) + line("33 ms", 404, 595)
+        assertNull(parseGarminScreenshot(lines, today).days.single().hrvMs)
+    }
+
+    @Test
+    fun misreadDurationIsNotTakenAsSleepScore() {
+        val lines = listOf(line("Søvn", 104, 203)) + dayLabel("onsdag", "9. desember", 677) + listOf(
+            line("Poengsum", 495, 719), line("51", 796, 677, w = 26), line("Varighet", 728, 719)
+        )
+        assertNull(parseGarminScreenshot(lines, today).days.single().sleepScore)
+    }
+
+    @Test
+    fun ringNextToStressIsNotReadAsANumber() {
+        val lines = listOf(line("Stress", 104, 203)) +
+            dayLabel("onsdag", "9. desember", 695) + line("18 O", 672, 715, w = 140) +
+            dayLabel("tirsdag", "8. desember", 874) + line("O", 750, 894, w = 68)
+        val byDate = parseGarminScreenshot(lines, today).days.associateBy { it.date }
+        assertEquals(18, byDate[LocalDate.of(2026, 12, 9)]!!.stress)
+        assertNull(byDate[LocalDate.of(2026, 12, 8)]!!.stress)
+    }
+
+    @Test
+    fun missingNumbersAreReadAgainEnlarged() {
+        val first = listOf(line("Stress", 104, 203)) +
+            dayLabel("onsdag", "9. desember", 695) + line("18", 672, 715, w = 38) +
+            dayLabel("tirsdag", "8. desember", 874) +
+            dayLabel("mandag", "7. desember", 1053)
+        val reads = mutableListOf<Pair<Region?, Int>>()
+        val parsed = readGarminScreenshot(today) { region, scale ->
+            reads += region to scale
+            when {
+                scale == 1 -> first
+                // Dobbel størrelse finner tirsdag, men ikke mandag.
+                region == null -> first + line("32", 672, 894, w = 38)
+                else -> listOf(line("41", 672, 1073, w = 38))
+            }
+        }
+        assertEquals(listOf(18, 32, 41), parsed.days.sortedByDescending { it.date }.map { it.stress })
+        assertEquals(listOf(1, 2, 4), reads.map { it.second })
+        val region = reads.last().first!!
+        assertTrue(region.top < 1053 && region.bottom > 1095 && region.left >= 210)
+    }
+
+    @Test
+    fun completeScreenshotIsReadOnlyOnce() {
+        var reads = 0
+        val lines = listOf(line("Stress", 104, 203)) +
+            dayLabel("onsdag", "9. desember", 695) + line("18", 672, 715, w = 38)
+        readGarminScreenshot(today) { _, _ -> reads++; lines }
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun savingKeepsWhatTheScreenshotDoesNotShow() {
+        val old = HealthDay(date = "2026-12-09", sleepMinutes = 300, stress = 40, hrvMs = 20.0)
+        val saved = ScreenshotDay(LocalDate.of(2026, 12, 9), sleepScore = 64, sleepMinutes = 290, hrvMs = 35.0).applyTo(old)
+        assertEquals(64, saved.sleepScore)
+        assertEquals(300, saved.sleepMinutes)
+        assertEquals(40, saved.stress)
+        assertEquals(35.0, saved.hrvMs!!, 0.0)
+        assertEquals("hrvMs", saved.manualOverrides)
+    }
+
+    @Test
+    fun unfinishedDayKeepsOnlyTheNightValues() {
+        val day = ScreenshotDay(LocalDate.of(2026, 12, 9), sleepScore = 64, hrvMs = 35.0, stress = 18, bodyBatteryMax = 65)
+        assertTrue(day.hasDaytimeValues)
+        assertEquals(ScreenshotDay(LocalDate.of(2026, 12, 9), sleepScore = 64, hrvMs = 35.0), day.withoutDaytimeValues())
+    }
+
+    @Test
+    fun leapDayBelongsToTheYearThatHasIt() {
+        assertEquals(LocalDate.of(2028, 2, 29), parseDate("29. februar", LocalDate.of(2029, 1, 5)))
     }
 }

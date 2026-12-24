@@ -7,49 +7,57 @@ import android.net.Uri
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+
+/** Minste side ML Kit godtar. */
+private const val MIN_IMAGE_SIDE = 32
 
 /**
  * Tekstgjenkjenning på telefonen (ML Kit via Google Play-tjenester) - bildene sendes
  * ingen steder. Må kalles utenfor hovedtråden.
  */
 object ScreenshotOcr {
-    /**
-     * Leser et skjermbilde. Mangler det tall etter første forsøk, leses bildet en gang
-     * til i dobbel størrelse: et ensifret tall alene i et kort (Body Battery "9") blir
-     * ofte oversett i full skjermstørrelse, men fanges når bildet er større.
-     */
-    fun readScreenshot(context: Context, uri: Uri): ParsedScreenshot {
-        val first = parseGarminScreenshot(readLines(context, uri, scale = 1))
-        if (first.screen == null || first.days.none { it.isIncomplete(first.screen) }) return first
-        val second = parseGarminScreenshot(readLines(context, uri, scale = 2))
-        if (second.screen != first.screen) return first
-        val retry = second.days.associateBy { it.date }
-        // Første lesing vinner; den andre fyller bare hullene.
-        return first.copy(days = first.days.map { day -> retry[day.date]?.merge(day) ?: day })
-    }
 
-    private fun readLines(context: Context, uri: Uri, scale: Int): List<OcrLine> {
-        val image = if (scale == 1) {
-            InputImage.fromFilePath(context, uri)
-        } else {
-            val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                ?: return emptyList()
-            val scaled = Bitmap.createScaledBitmap(bitmap, bitmap.width * scale, bitmap.height * scale, true)
-            if (scaled !== bitmap) bitmap.recycle()
-            InputImage.fromBitmap(scaled, 0)
-        }
+    /** Leser et skjermbilde fra Garmin Connect, med nye forsøk der tall mangler (se readGarminScreenshot). */
+    fun readScreenshot(context: Context, uri: Uri): ParsedScreenshot {
+        val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            ?: return ParsedScreenshot(null, emptyList())
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            val text = Tasks.await(recognizer.process(image))
-            return text.textBlocks.flatMap { block ->
-                block.lines.mapNotNull { line ->
-                    val box = line.boundingBox ?: return@mapNotNull null
-                    OcrLine(line.text, box.left, box.top, box.right, box.bottom)
-                }
-            }
+            return readGarminScreenshot { region, scale -> recognizer.readLines(bitmap, region, scale) }
         } finally {
             recognizer.close()
+            bitmap.recycle()
+        }
+    }
+
+    /** Linjene i et utsnitt av [bitmap], lest [scale] ganger forstørret, i bildets egne koordinater. */
+    private fun TextRecognizer.readLines(bitmap: Bitmap, region: Region?, scale: Int): List<OcrLine> {
+        val left = (region?.left ?: 0).coerceIn(0, bitmap.width)
+        val top = (region?.top ?: 0).coerceIn(0, bitmap.height)
+        val width = (region?.right ?: bitmap.width).coerceIn(left, bitmap.width) - left
+        val height = (region?.bottom ?: bitmap.height).coerceIn(top, bitmap.height) - top
+        if (width * scale < MIN_IMAGE_SIDE || height * scale < MIN_IMAGE_SIDE) return emptyList()
+
+        val cropped = Bitmap.createBitmap(bitmap, left, top, width, height)
+        val scaled = Bitmap.createScaledBitmap(cropped, width * scale, height * scale, true)
+        try {
+            val text = Tasks.await(process(InputImage.fromBitmap(scaled, 0)))
+            return text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+                val box = line.boundingBox ?: return@mapNotNull null
+                OcrLine(
+                    line.text,
+                    left = left + box.left / scale,
+                    top = top + box.top / scale,
+                    right = left + box.right / scale,
+                    bottom = top + box.bottom / scale
+                )
+            }
+        } finally {
+            // Både utsnitt og skalering kan gi tilbake samme objekt når ingenting endres.
+            if (scaled !== cropped && scaled !== bitmap) scaled.recycle()
+            if (cropped !== bitmap) cropped.recycle()
         }
     }
 }

@@ -50,35 +50,6 @@ private fun readCapped(input: InputStream, maxBytes: Long): ByteArray {
     return out.toByteArray()
 }
 
-data class ManualEntryInput(
-    val weightKg: Double?,
-    val waistCm: Double?,
-    val hrvMs: Double?,
-    val stress: Int?,
-    val bodyBatteryMax: Int?,
-    val bodyBatteryMin: Int?,
-    val sleepScore: Int?,
-    val morningNote: String?,
-    val eveningNote: String?,
-    val sleepReflection: String?,
-    val sleepFactors: List<String>,
-    val dayTag: String?,
-    val nutritionLevel: String?,
-    // null = ikke med i dialogen (behold det som er lagret), tom liste = ingen merker.
-    val habitTags: List<String>? = null,
-    // Kun fylt ut fra EditHistoryDialog (Historikk) - EntryDialog ("+" på I dag-fanen)
-    // sender alltid null for disse, siden de normalt kommer automatisk fra Health
-    // Connect og ikke skal la seg endre derfra.
-    val steps: Int? = null,
-    val activeMinutes: Int? = null,
-    val sleepMinutes: Int? = null,
-    val restingHeartRate: Int? = null,
-    val avgHeartRate: Int? = null,
-    val trainingMinutes: Int? = null,
-    val trainingType: String? = null,
-    val trainingIntensity: String? = null
-)
-
 class HealthViewModel(
     private val repo: HealthRepository,
     private val appContext: Context,
@@ -171,9 +142,9 @@ class HealthViewModel(
                 val parsed = withContext(Dispatchers.IO) {
                     uris.map { uri -> ScreenshotOcr.readScreenshot(appContext, uri) }
                 }
-                screenshotUnreadable = parsed.count { it.screen == null || it.days.isEmpty() }
+                screenshotUnreadable = parsed.count { p -> p.screen == null || p.days.all { it.isEmpty } }
                 val merged = mergeScreenshotDays(parsed)
-                if (merged.isEmpty()) {
+                if (merged.all { it.isEmpty }) {
                     message = appContext.getString(R.string.screenshot_none_found)
                 } else {
                     screenshotImport = merged
@@ -192,34 +163,19 @@ class HealthViewModel(
     }
 
     /**
-     * Lagrer de valgte dagene. Feltene merkes som manuelle, så en senere synk ikke tar dem.
+     * Lagrer de valgte dagene. Tall som mangler på bildet lar det som er lagret være.
      * Søvnlengde fylles bare inn der Health Connect ikke allerede har gitt den.
      */
     fun saveScreenshotImport(selected: List<ScreenshotDay>) {
         screenshotImport = null
+        val withValues = selected.filterNot { it.isEmpty }
+        if (withValues.isEmpty()) return
         safeLaunch {
-            selected.forEach { d ->
+            withValues.forEach { d ->
                 val date = d.date.toString()
-                val old = repo.get(date)
-                val sleepMinutes = d.sleepMinutes?.takeIf { old?.sleepMinutes == null }
-                val overrides = old.manualOverrideSet().toMutableSet().apply {
-                    if (d.hrvMs != null) add("hrvMs")
-                    if (sleepMinutes != null) add("sleepMinutes")
-                }
-                repo.upsert(
-                    (old ?: HealthDay(date = date)).copy(
-                        sleepScore = d.sleepScore ?: old?.sleepScore,
-                        sleepMinutes = sleepMinutes ?: old?.sleepMinutes,
-                        hrvMs = d.hrvMs ?: old?.hrvMs,
-                        stress = d.stress ?: old?.stress,
-                        bodyBatteryMax = d.bodyBatteryMax ?: old?.bodyBatteryMax,
-                        bodyBatteryMin = d.bodyBatteryMin ?: old?.bodyBatteryMin,
-                        manualOverrides = overrides.toManualOverridesString(),
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
+                repo.modify(date) { old -> d.applyTo(old) }
             }
-            message = appContext.getString(R.string.screenshot_saved, selected.size)
+            message = appContext.getString(R.string.screenshot_saved, withValues.size)
             HealthWidgetProvider.requestUpdate(appContext)
         }
     }
@@ -242,69 +198,19 @@ class HealthViewModel(
         }
     }
 
-    fun saveManual(date: String, input: ManualEntryInput) {
+    /** Lagrer skjemaet for [date] - bare feltene du har endret (se applyDayForm). */
+    fun saveDayForm(date: String, baseline: DayForm, form: DayForm, confirmsHabits: Boolean) {
         safeLaunch {
-            val old = repo.get(date)
-
-            // Marker et felt som "beskyttet mot Health Connect-synk" kun når verdien
-            // FAKTISK er endret fra det som lå der fra før - ikke bare fordi dialogen
-            // sendte med samme forhåndsutfylte tall igjen uten at du rørte det.
-            val overrides = old.manualOverrideSet().toMutableSet()
-            fun markIfChanged(field: String, newValue: Any?, oldValue: Any?) {
-                if (newValue != null && newValue != oldValue) overrides.add(field)
-            }
-            markIfChanged("weightKg", input.weightKg, old?.weightKg)
-            markIfChanged("steps", input.steps, old?.steps)
-            markIfChanged("activeMinutes", input.activeMinutes, old?.activeMinutes)
-            markIfChanged("sleepMinutes", input.sleepMinutes, old?.sleepMinutes)
-            markIfChanged("restingHeartRate", input.restingHeartRate, old?.restingHeartRate)
-            markIfChanged("avgHeartRate", input.avgHeartRate, old?.avgHeartRate)
-            markIfChanged("trainingMinutes", input.trainingMinutes, old?.trainingMinutes)
-            markIfChanged("trainingType", input.trainingType, old?.trainingType)
-            markIfChanged("trainingIntensity", input.trainingIntensity, old?.trainingIntensity)
-
-            repo.upsert(
-                (old ?: HealthDay(date = date)).copy(
-                    weightKg = input.weightKg ?: old?.weightKg,
-                    waistCm = input.waistCm ?: old?.waistCm,
-                    hrvMs = input.hrvMs ?: old?.hrvMs,
-                    stress = input.stress ?: old?.stress,
-                    bodyBatteryMax = input.bodyBatteryMax ?: old?.bodyBatteryMax,
-                    bodyBatteryMin = input.bodyBatteryMin ?: old?.bodyBatteryMin,
-                    sleepScore = input.sleepScore ?: old?.sleepScore,
-                    steps = input.steps ?: old?.steps,
-                    activeMinutes = input.activeMinutes ?: old?.activeMinutes,
-                    sleepMinutes = input.sleepMinutes ?: old?.sleepMinutes,
-                    restingHeartRate = input.restingHeartRate ?: old?.restingHeartRate,
-                    avgHeartRate = input.avgHeartRate ?: old?.avgHeartRate,
-                    trainingMinutes = input.trainingMinutes ?: old?.trainingMinutes,
-                    trainingType = input.trainingType ?: old?.trainingType,
-                    trainingIntensity = input.trainingIntensity ?: old?.trainingIntensity,
-                    // Merkes ikke sammen med gammel verdi som de andre feltene: tømmer du
-                    // et av dagboktekst-feltene (eller fjerner en tagg) og lagrer, skal
-                    // det faktisk slettes.
-                    morningNote = input.morningNote,
-                    eveningNote = input.eveningNote,
-                    sleepReflection = input.sleepReflection,
-                    sleepFactors = input.sleepFactors.toSet().toSleepFactorsString(),
-                    dayTag = input.dayTag,
-                    nutritionLevel = input.nutritionLevel,
-                    habitTags = input.habitTags?.toSet()?.toHabitTagsString() ?: old?.habitTags,
-                    manualOverrides = overrides.toManualOverridesString(),
-                    source = "manual"
-                )
-            )
+            repo.modify(date) { old -> applyDayForm(old, date, baseline, form, confirmsHabits) }
             message = appContext.getString(R.string.saved)
             HealthWidgetProvider.requestUpdate(appContext)
 
-            // Deler vekt tilbake til Health Connect kun når den faktisk ble registrert
-            // manuelt akkurat nå (ikke når feltet bare beholdes uendret fra før). Feiler
-            // stille (manglende tillatelse, Health Connect utilgjengelig osv.) - den
-            // lokale lagringen over skal aldri påvirkes av at dette eventuelt ikke går.
-            if (input.weightKg != null) {
-                runCatching {
-                    healthConnectManager.writeWeight(LocalDate.parse(date), input.weightKg)
-                }
+            // Deler vekt tilbake til Health Connect bare når den ble endret nå. Feiler stille
+            // (manglende tillatelse, Health Connect utilgjengelig osv.) - den lokale lagringen
+            // over skal aldri påvirkes av det.
+            val weight = form.weightValue
+            if (weight != null && weight != baseline.weightValue) {
+                runCatching { healthConnectManager.writeWeight(LocalDate.parse(date), weight) }
             }
         }
     }
@@ -312,12 +218,6 @@ class HealthViewModel(
     /** Når synk-ved-åpning sist faktisk kjørte - hindrer ny synk ved hvert eneste app-bytte. */
     private var lastOpenSyncMillis = 0L
 
-    /**
-     * Stille synk av de siste dagene når appen åpnes/kommer i forgrunnen, slik at tallene
-     * alltid er ferske når du ser på dem - uavhengig av når bakgrunnsjobben sist kjørte
-     * (den har ingen fast tid, se HealthConnectSyncWorker). Gjør ingenting uten tillatelser,
-     * viser ingen melding, og kjører maks hvert 10. minutt.
-     */
     /** Fasteperiodene (lagret i innstillingene) - observerbar så kortene oppdateres. */
     var fastingPeriods by mutableStateOf(FastingPreferences.get(appContext))
         private set
@@ -335,10 +235,9 @@ class HealthViewModel(
         fastingPeriods = updated
         // Fjern faste-markeringen som perioden satte (dager du har valgt noe annet på røres ikke).
         safeLaunch {
-            period.dates().forEach { date ->
-                val day = repo.get(date.toString()) ?: return@forEach
-                if (day.nutritionLevel == NutritionLevel.FASTING && updated.none { date in it }) {
-                    repo.upsert(day.copy(nutritionLevel = null))
+            period.dates().filter { date -> updated.none { date in it } }.forEach { date ->
+                repo.modify(date.toString()) { day ->
+                    day?.takeIf { it.nutritionLevel == NutritionLevel.FASTING }?.copy(nutritionLevel = null)
                 }
             }
         }
@@ -353,11 +252,12 @@ class HealthViewModel(
         val today = LocalDate.now()
         safeLaunch {
             fastingPeriods.flatMap { it.dates() }.filter { !it.isAfter(today) }.forEach { date ->
-                val day = repo.get(date.toString())
-                if (day == null) {
-                    repo.upsert(HealthDay(date = date.toString(), nutritionLevel = NutritionLevel.FASTING))
-                } else if (day.nutritionLevel == null) {
-                    repo.upsert(day.copy(nutritionLevel = NutritionLevel.FASTING))
+                repo.modify(date.toString()) { day ->
+                    when {
+                        day == null -> HealthDay(date = date.toString(), nutritionLevel = NutritionLevel.FASTING)
+                        day.nutritionLevel == null -> day.copy(nutritionLevel = NutritionLevel.FASTING)
+                        else -> null
+                    }
                 }
             }
         }
@@ -404,27 +304,29 @@ class HealthViewModel(
     fun saveScaleReading(weightKg: Float, fatPercent: Float?) {
         safeLaunch {
             val date = LocalDate.now().toString()
-            val old = repo.get(date)
-            val overrides = old.manualOverrideSet().toMutableSet().apply {
-                add("weightKg")
-                if (fatPercent != null) add("bodyFatPercent")
-            }
             // Avrundet til én desimal, slik vekta viser det (Float -> Double gir ellers 82.30000305).
             val weight = Math.round(weightKg * 10.0) / 10.0
             val fat = fatPercent?.let { Math.round(it * 10.0) / 10.0 }
-            repo.upsert(
+            repo.modify(date) { old ->
+                val overrides = old.manualOverrideSet() + setOfNotNull("weightKg", "bodyFatPercent".takeIf { fat != null })
                 (old ?: HealthDay(date = date)).copy(
                     weightKg = weight,
                     bodyFatPercent = fat ?: old?.bodyFatPercent,
                     manualOverrides = overrides.toManualOverridesString()
                 )
-            )
+            }
             message = appContext.getString(R.string.scale_saved)
             HealthWidgetProvider.requestUpdate(appContext)
             runCatching { healthConnectManager.writeWeight(LocalDate.parse(date), weight) }
         }
     }
 
+    /**
+     * Stille synk av de siste dagene når appen åpnes/kommer i forgrunnen, slik at tallene
+     * alltid er ferske når du ser på dem - uavhengig av når bakgrunnsjobben sist kjørte
+     * (den har ingen fast tid, se HealthConnectSyncWorker). Gjør ingenting uten tillatelser,
+     * viser ingen melding, og kjører maks hvert 10. minutt.
+     */
     fun syncRecentOnOpen() {
         applyFastingPeriods()
         val now = System.currentTimeMillis()

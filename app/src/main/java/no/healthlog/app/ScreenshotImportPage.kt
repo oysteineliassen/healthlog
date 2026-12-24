@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,7 +38,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Feltene som kan rettes i oversikten. */
-private enum class ImportField { SLEEP_SCORE, HRV, STRESS, BODY_BATTERY }
+private enum class ImportField(val isDaytime: Boolean) {
+    SLEEP_SCORE(false), HRV(false), STRESS(true), BODY_BATTERY(true)
+}
 
 /**
  * Oversikten etter at skjermbilder er lest: én rad per dag med tallene som ble funnet,
@@ -52,15 +55,24 @@ fun ScreenshotImportPage(
     onSave: (List<ScreenshotDay>) -> Unit,
     onCancel: () -> Unit
 ) {
+    val today = LocalDate.now()
     var rows by remember(found) { mutableStateOf(found) }
     var selected by remember(found) { mutableStateOf(found.map { it.date }.toSet()) }
+    // Stress og Body Battery for i dag er ikke ferdige før dagen er over, og tas bare med
+    // når du ber om det.
+    var includeUnfinished by remember(found) { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pair<LocalDate, ImportField>?>(null) }
     val byDate = remember(existing) { existing.associateBy { it.date } }
     val dateFormat = remember { DateTimeFormatter.ofPattern("EEEE d. MMM", Locale.getDefault()) }
     // Et felt vises for alle dagene så snart én dag har det, så et tall som ikke ble
     // lest står som "–" og kan fylles inn.
     val fields = ImportField.entries.filter { f -> found.any { it.has(f) } }
-    val save = { onSave(rows.filter { it.date in selected }) }
+    val save = {
+        onSave(
+            rows.filter { it.date in selected }
+                .map { if (it.date == today && !includeUnfinished) it.withoutDaytimeValues() else it }
+        )
+    }
 
     SubPage(
         title = stringResource(R.string.screenshot_title),
@@ -114,20 +126,35 @@ fun ScreenshotImportPage(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(bottom = 2.dp)
                             )
+                            val unfinished = day.date == today && day.hasDaytimeValues
                             fields.forEach { field ->
                                 val (text, highlight) = valueLine(field, day, old)
+                                val leftOut = unfinished && !includeUnfinished && field.isDaytime
                                 Text(
-                                    text,
+                                    if (leftOut) stringResource(R.string.screenshot_left_out, text) else text,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = when (highlight) {
-                                        Highlight.MISSING -> MaterialTheme.colorScheme.error
-                                        Highlight.REPLACES -> MaterialTheme.colorScheme.tertiary
-                                        Highlight.NONE -> MaterialTheme.colorScheme.onSurface
+                                    color = when {
+                                        leftOut -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        highlight == Highlight.MISSING -> MaterialTheme.colorScheme.error
+                                        highlight == Highlight.REPLACES -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.onSurface
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { editing = day.date to field }
                                         .padding(vertical = 4.dp)
+                                )
+                            }
+                            if (unfinished) {
+                                Text(
+                                    stringResource(R.string.screenshot_unfinished),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FilterChip(
+                                    selected = includeUnfinished,
+                                    onClick = { includeUnfinished = !includeUnfinished },
+                                    label = { Text(stringResource(R.string.screenshot_include_unfinished)) }
                                 )
                             }
                         }
@@ -158,7 +185,10 @@ private fun ScreenshotDay.has(field: ImportField) = when (field) {
 @Composable
 private fun valueLine(field: ImportField, day: ScreenshotDay, old: HealthDay?): Pair<String, Highlight> {
     val was = stringResource(R.string.screenshot_was)
+    val keeps = stringResource(R.string.screenshot_keeps)
     fun line(label: String, value: String?, oldValue: String?): Pair<String, Highlight> = when {
+        // Et tall som mangler på bildet rører ikke det som er lagret fra før.
+        value == null && oldValue != null -> "$label: – ($keeps $oldValue)" to Highlight.NONE
         value == null || "–" in value -> "$label: ${value ?: "–"}" to Highlight.MISSING
         oldValue != null && oldValue != value -> "$label: $value ($was $oldValue)" to Highlight.REPLACES
         else -> "$label: $value" to Highlight.NONE
@@ -180,7 +210,7 @@ private fun valueLine(field: ImportField, day: ScreenshotDay, old: HealthDay?): 
     }
 }
 
-/** Rett eller fyll inn ett tall (Body Battery: høyt og lavt). Tomt felt = ingen verdi. */
+/** Rett eller fyll inn ett tall (Body Battery: høyt og lavt). Tomt felt = tallet lagres ikke. */
 @Composable
 private fun EditImportValueDialog(
     field: ImportField,
@@ -215,6 +245,11 @@ private fun EditImportValueDialog(
         title = { Text(label) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.screenshot_edit_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     first, { first = it.filter(Char::isDigit).take(3) },
                     label = { Text(if (field == ImportField.BODY_BATTERY) stringResource(R.string.screenshot_bb_high) else label) },
@@ -246,7 +281,7 @@ private fun EditImportValueDialog(
                         }
                     )
                 }
-            ) { Text(stringResource(R.string.action_save)) }
+            ) { Text(stringResource(R.string.action_ok)) }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) } }
     )

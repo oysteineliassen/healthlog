@@ -855,4 +855,9 @@
     <string name="screenshot_tap_to_edit">Trykk på et tall for å rette det eller fylle inn et som mangler (rødt).</string>
     <string name="screenshot_bb_high">Høyt</string>
     <string name="screenshot_bb_low">Lavt</string>
+    <string name="screenshot_keeps">beholder</string>
+    <string name="screenshot_left_out">%1$s – tas ikke med</string>
+    <string name="screenshot_unfinished">Dagen er ikke ferdig, så stress og Body Battery kan endre seg.</string>
+    <string name="screenshot_include_unfinished">Ta dem med likevel</string>
+    <string name="screenshot_edit_hint">Tomt felt betyr at tallet ikke lagres.</string>
 </resources>
