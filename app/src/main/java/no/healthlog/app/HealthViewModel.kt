@@ -30,10 +30,10 @@ import kotlinx.coroutines.launch
 import no.healthlog.app.data.*
 import no.healthlog.app.garmin.HealthConnectDaySnapshot
 import no.healthlog.app.garmin.HealthConnectManager
+import no.healthlog.app.garmin.syncRecentDays
 import no.healthlog.app.garmin.upsertSnapshot
 import no.healthlog.app.widget.HealthWidgetProvider
 import java.time.LocalDate
-import kotlin.math.roundToInt
 
 /** Øvre grense per valgt fil - en dagseksport er under 100 kB, hele kontoen kan være flere GB. */
 private const val GARMIN_MAX_FILE_BYTES = 100L * 1024 * 1024
@@ -383,14 +383,9 @@ class HealthViewModel(
         }
     }
 
-    /** Henter og lagrer de tre siste dagene - felles for synk ved åpning og dra-ned-oppdatering. */
+    /** Henter det som er nytt siden sist - felles for synk ved åpning og dra-ned-oppdatering. */
     private suspend fun pullRecentDays() {
-        val today = LocalDate.now()
-        // Samme vindu som bakgrunnsjobben: tre dager bakover fanger opp søvn som
-        // startet kvelden før og skritt som Garmin synker inn med forsinkelse.
-        healthConnectManager.readRange(today.minusDays(2), today).forEach { (date, snapshot) ->
-            repo.upsertSnapshot(date.toString(), snapshot)
-        }
+        syncRecentDays(appContext, healthConnectManager, repo)
         HealthWidgetProvider.requestUpdate(appContext)
     }
 
@@ -414,7 +409,7 @@ class HealthViewModel(
 
     /**
      * Fjerner en tidligere manuell rettelse for ett enkelt felt (kalt fra "tilbakestill"-
-     * knappen i EditHistoryDialog), og henter umiddelbart et ferskt tall for akkurat den
+     * knappen i DayFormPage), og henter umiddelbart et ferskt tall for akkurat den
      * dagen fra Health Connect - uten dette ville feltet stått tomt/uendret helt til
      * neste ordinære synk skjer av seg selv.
      */
@@ -465,124 +460,6 @@ class HealthViewModel(
     fun showMessage(text: String) {
         message = text
     }
-}
-
-/**
- * Gradert uttelling mellom [floor] (0 poeng) og [goal] (full uttelling) - i stedet for
- * alt-eller-ingenting. Under [floor] gis INGEN poeng i det hele tatt: den delen av
- * skalaen skal representere en reell helserisiko (f.eks. svært lite søvn), ikke bare
- * "litt under målet", og skal derfor ikke gi noen trøstepremie.
- */
-private fun gradedScore(value: Double, floor: Double, goal: Double, maxPoints: Int): Int {
-    if (goal <= floor) return if (value >= goal) maxPoints else 0
-    val fraction = ((value - floor) / (goal - floor)).coerceIn(0.0, 1.0)
-    return (fraction * maxPoints).roundToInt()
-}
-
-/** Samme prinsipp som gradedScore, men for omvendte skalaer der LAVERE er bedre (stress). */
-private fun gradedScoreInverted(value: Double, goal: Double, ceiling: Double, maxPoints: Int): Int {
-    if (ceiling <= goal) return if (value <= goal) maxPoints else 0
-    val fraction = ((ceiling - value) / (ceiling - goal)).coerceIn(0.0, 1.0)
-    return (fraction * maxPoints).roundToInt()
-}
-
-enum class HealthScoreCriterionType { SLEEP, HRV, STRESS, STEPS, BODY_BATTERY }
-
-data class HealthScoreCriterion(val type: HealthScoreCriterionType, val points: Int, val maxPoints: Int = 20)
-data class HealthScoreBreakdown(
-    val total: Int,
-    val criteria: List<HealthScoreCriterion>,
-    /** HRV-spennet poengene er gradert over - vises i detaljvisningen. */
-    val hrvRange: HrvScoreRange = HrvScoreRange.GENERIC
-)
-
-/**
- * sleepGoalMinutes/stepsGoal har standardverdier som matcher GoalPreferences sine egne
- * standarder (8t/8000 skritt) - brukt kun som et sikkerhetsnett hvis en fremtidig
- * kallested glemmer å sende dem inn. Alle faktiske stedene i appen (I dag, Trender,
- * Historikk-kalenderen, Rekorder, årsoversikt, AI-treneren, uke-/månedsoppsummering,
- * periode-sammenligning) sender nå inn DINE egne innstilte mål.
- *
- * Hvert kriterium gir gradert uttelling mellom en "faregrense" (0 poeng) og målet (full
- * uttelling) i stedet for alt-eller-ingenting - f.eks. gir 4 timer søvn ved et 8-timers
- * mål ingen poeng i det hele tatt (under 75%-grensa), i stedet for halv pott.
- *
- * Selve nedbrytningen (per-kriterium poeng) er skilt ut i egen funksjon, brukt av
- * detaljvisningen (trykk på Helse-score-kortet) - garanterer at tallene der alltid
- * stemmer nøyaktig overens med selve totalsummen, siden begge deler samme utregning.
- */
-fun calculateHealthScoreBreakdown(
-    day: HealthDay?,
-    sleepGoalMinutes: Int = 480,
-    stepsGoal: Int = 8000,
-    hrvRange: HrvScoreRange = HrvScoreRange.GENERIC
-): HealthScoreBreakdown {
-    if (day == null) {
-        return HealthScoreBreakdown(0, HealthScoreCriterionType.entries.map { HealthScoreCriterion(it, 0) })
-    }
-
-    // Søvn: 0 poeng ved 75% av målet eller lavere (f.eks. 6t ved 8t-mål) - under den
-    // grensa regnes søvnmangelen som en reell helserisiko, ikke bare "litt lite".
-    val sleepPoints = gradedScore(
-        value = (day.sleepMinutes ?: 0).toDouble(),
-        floor = sleepGoalMinutes * 0.75,
-        goal = sleepGoalMinutes.toDouble(),
-        maxPoints = 20
-    )
-
-    // HRV: personlig spenn ut fra dine egne målinger (se personalHrvScoreRange) - full
-    // uttelling ved snittet ditt. 20-40 ms til det finnes nok data.
-    val hrvPoints = gradedScore(value = day.hrvMs ?: 0.0, floor = hrvRange.floor, goal = hrvRange.goal, maxPoints = 20)
-
-    // Stress: omvendt skala - lavere er bedre. Full uttelling ved 30 eller under (som
-    // før), null uttelling ved 70 eller over.
-    val stressPoints = gradedScoreInverted(
-        value = (day.stress ?: 100).toDouble(),
-        goal = 30.0,
-        ceiling = 70.0,
-        maxPoints = 20
-    )
-
-    // Skritt: 0 poeng ved 30% av målet eller lavere (f.eks. 2400 ved 8000-mål) - under
-    // det regnes dagen som i praksis stillesittende.
-    val stepsPoints = gradedScore(
-        value = (day.steps ?: 0).toDouble(),
-        floor = stepsGoal * 0.3,
-        goal = stepsGoal.toDouble(),
-        maxPoints = 20
-    )
-
-    // Body Battery: ingen justerbart mål ennå - beholder 75 som "godt" nivå fra før,
-    // gradert ned til 40 (markant utladet).
-    val bodyBatteryPoints = gradedScore(
-        value = (day.bodyBatteryMax ?: 0).toDouble(),
-        floor = 40.0,
-        goal = 75.0,
-        maxPoints = 20
-    )
-
-    val criteria = listOf(
-        HealthScoreCriterion(HealthScoreCriterionType.SLEEP, sleepPoints),
-        HealthScoreCriterion(HealthScoreCriterionType.HRV, hrvPoints),
-        HealthScoreCriterion(HealthScoreCriterionType.STRESS, stressPoints),
-        HealthScoreCriterion(HealthScoreCriterionType.STEPS, stepsPoints),
-        HealthScoreCriterion(HealthScoreCriterionType.BODY_BATTERY, bodyBatteryPoints)
-    )
-    return HealthScoreBreakdown(criteria.sumOf { it.points }, criteria, hrvRange)
-}
-
-fun calculateHealthScore(
-    day: HealthDay?,
-    sleepGoalMinutes: Int = 480,
-    stepsGoal: Int = 8000,
-    hrvRange: HrvScoreRange = HrvScoreRange.GENERIC
-): Int = calculateHealthScoreBreakdown(day, sleepGoalMinutes, stepsGoal, hrvRange).total
-
-fun healthScoreStatus(context: Context, score: Int): String = when {
-    score >= 80 -> context.getString(R.string.health_score_status_great)
-    score >= 60 -> context.getString(R.string.health_score_status_good)
-    score >= 40 -> context.getString(R.string.health_score_status_ok)
-    else -> context.getString(R.string.health_score_status_poor)
 }
 
 fun weightChange(days: List<HealthDay>): Double? {

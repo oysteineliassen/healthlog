@@ -10,6 +10,8 @@ import no.healthlog.app.data.HealthRepository
  * lagret før man synket manuelt.
  */
 suspend fun HealthRepository.upsertSnapshot(date: String, snapshot: HealthConnectDaySnapshot) {
+    // En dag uten data i Health Connect skal ikke bli en tom registrering i Historikk.
+    if (snapshot == HealthConnectDaySnapshot()) return
     upsertHealthConnectData(
         date = date,
         steps = snapshot.steps,

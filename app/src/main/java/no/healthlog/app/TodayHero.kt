@@ -52,12 +52,7 @@ fun TodayHeroCard(today: HealthDay?, all: List<HealthDay>, onRegister: () -> Uni
     val context = LocalContext.current
     val sleepGoalMinutes = GoalPreferences.getSleepGoalMinutes(context)
     val readiness = remember(all, sleepGoalMinutes) { calculateReadiness(all, LocalDate.now(), sleepGoalMinutes) }
-    val score = calculateHealthScore(
-        today,
-        sleepGoalMinutes = sleepGoalMinutes,
-        stepsGoal = GoalPreferences.getStepsGoal(context),
-        hrvRange = remember(all) { personalHrvScoreRange(all) }
-    )
+    val score = remember(today, all) { HealthScorer.forUser(context, all) }.score(today)
 
     val good = StatusColors.good()
     val warn = StatusColors.warn()
@@ -132,10 +127,11 @@ fun TodayHeroCard(today: HealthDay?, all: List<HealthDay>, onRegister: () -> Uni
 
 /** Helse-scoren som en ring med tallet i midten. */
 @Composable
-private fun ScoreRing(score: Int, modifier: Modifier = Modifier) {
+private fun ScoreRing(score: Int?, modifier: Modifier = Modifier) {
     val track = MaterialTheme.colorScheme.outlineVariant
     val fill = MaterialTheme.colorScheme.primary
-    val description = stringResource(R.string.hero_score_description, score)
+    val description = if (score != null) stringResource(R.string.hero_score_description, score)
+    else stringResource(R.string.hero_score_missing_description)
     Box(modifier.size(84.dp).clearAndSetSemantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(84.dp)) {
             val stroke = 8.dp.toPx()
@@ -143,12 +139,12 @@ private fun ScoreRing(score: Int, modifier: Modifier = Modifier) {
             val arcSize = Size(size.width - stroke, size.height - stroke)
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
             drawArc(
-                fill, -90f, 360f * score.coerceIn(0, 100) / 100f, false, Offset(inset, inset), arcSize,
+                fill, -90f, 360f * (score ?: 0).coerceIn(0, 100) / 100f, false, Offset(inset, inset), arcSize,
                 style = Stroke(stroke, cap = StrokeCap.Round)
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(score.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(score?.toString() ?: "–", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 stringResource(R.string.hero_score_label),
                 style = MaterialTheme.typography.labelSmall,

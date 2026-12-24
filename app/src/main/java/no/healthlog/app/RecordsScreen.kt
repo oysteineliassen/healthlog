@@ -47,19 +47,21 @@ fun RecordsScreen(days: List<HealthDay>, billingManager: BillingManager, showTit
     }
     val tomorrow = LocalDate.now().plusDays(1)
 
-    val longestStepsStreak = remember(byDate) {
-        longestStreakBefore(byDate, tomorrow) { (it.steps ?: 0) >= 8000 }
+    val longestStepsStreak = remember(byDate, stepsGoal) {
+        longestStreakBefore(byDate, tomorrow) { (it.steps ?: 0) >= stepsGoal }
     }
-    val longestSleepStreak = remember(byDate) {
-        longestStreakBefore(byDate, tomorrow) { (it.sleepMinutes ?: 0) >= 480 }
+    val longestSleepStreak = remember(byDate, sleepGoalMinutes) {
+        longestStreakBefore(byDate, tomorrow) { (it.sleepMinutes ?: 0) >= sleepGoalMinutes }
     }
     val lowestRestingHr = remember(days) { days.mapNotNull { it.restingHeartRate }.minOrNull() }
     val highestHrv = remember(days) { days.mapNotNull { it.hrvMs }.maxOrNull() }
     val mostSteps = remember(days) { days.mapNotNull { it.steps }.maxOrNull() }
     val longestTraining = remember(days) { days.mapNotNull { it.trainingMinutes }.maxOrNull() }
     val highestScore = remember(days, sleepGoalMinutes, stepsGoal) {
-        val hrvRange = personalHrvScoreRange(days)
-        days.maxOfOrNull { calculateHealthScore(it, sleepGoalMinutes, stepsGoal, hrvRange) }
+        val scorer = HealthScorer.forUser(context, days)
+        // Bare dager med alle fem målingene kan bli rekord - ellers ville en dag med få,
+        // gode tall slått en komplett dag.
+        days.map { scorer.breakdown(it) }.filter { it.isComplete }.mapNotNull { it.total }.maxOrNull()
     }
 
     val coroutineScope = rememberCoroutineScope()

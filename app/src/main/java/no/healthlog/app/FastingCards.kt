@@ -49,6 +49,22 @@ private fun formatPhase(metric: FastingMetric, value: FastingPhaseValue?): Strin
     else -> "%.0f".format(value.average)
 }
 
+/** "Starter om 3 dager", "Dag 2 av 5" eller datoene når fasten er over. */
+@Composable
+internal fun fastingStatusText(period: FastingPeriod, today: LocalDate): String = when {
+    today.isBefore(period.start) -> stringResource(
+        R.string.fasting_status_upcoming,
+        ChronoUnit.DAYS.between(today, period.start).toInt(),
+        period.days
+    )
+    today in period -> stringResource(
+        R.string.fasting_status_ongoing,
+        ChronoUnit.DAYS.between(period.start, today).toInt() + 1,
+        period.days
+    )
+    else -> stringResource(R.string.fasting_status_done, period.start.format(shortDate), period.end.format(shortDate))
+}
+
 /**
  * Faste-kortet på I dag: vises fra 14 dager før til 14 dager etter en registrert
  * periode, med uka før / under / uka etter for de viktigste målingene.
@@ -63,20 +79,7 @@ fun FastingCard(all: List<HealthDay>, periods: List<FastingPeriod>) {
         Column(Modifier.padding(20.dp)) {
             Text(stringResource(R.string.fasting_card_title), fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            val status = when {
-                today.isBefore(period.start) -> stringResource(
-                    R.string.fasting_status_upcoming,
-                    ChronoUnit.DAYS.between(today, period.start).toInt(),
-                    period.days
-                )
-                today in period -> stringResource(
-                    R.string.fasting_status_ongoing,
-                    ChronoUnit.DAYS.between(period.start, today).toInt() + 1,
-                    period.days
-                )
-                else -> stringResource(R.string.fasting_status_done, period.start.format(shortDate), period.end.format(shortDate))
-            }
-            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(fastingStatusText(period, today), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
             FastingTable(rows)
             Spacer(Modifier.height(8.dp))

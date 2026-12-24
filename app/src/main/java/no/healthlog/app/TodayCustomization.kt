@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 
 /** Kortene på I dag som kan skjules og flyttes - i standardrekkefølgen. Overskriften står alltid øverst. */
 val DEFAULT_TODAY_CARD_ORDER = listOf(
+    "missing",
     "weekly_summary", "monthly_summary", "diary", "fasting", "readiness", "coach", "ai_coach",
     "score_goals", "weekly_activity", "heart_rate", "sleep_debt", "weight_trend", "metrics"
 )
@@ -39,6 +40,7 @@ fun resolveTodayCardOrder(saved: List<String>?): List<String> {
 @Composable
 fun todayCardLabel(id: String): String = stringResource(
     when (id) {
+        "missing" -> R.string.today_card_missing
         "weekly_summary" -> R.string.today_card_weekly_summary
         "monthly_summary" -> R.string.today_card_monthly_summary
         "summary" -> R.string.today_card_summary

@@ -88,7 +88,7 @@ class HrvGoalTest {
         assertEquals(33.0, range.goal, 0.01)
         assertEquals(27.0, range.floor, 0.01)
         val normalDay = HealthDay(date = "2026-08-20", hrvMs = 33.0)
-        val hrvPoints = calculateHealthScoreBreakdown(normalDay, hrvRange = range)
+        val hrvPoints = HealthScorer(hrvRange = range).breakdown(normalDay)
             .criteria.first { it.type == HealthScoreCriterionType.HRV }.points
         assertEquals(20, hrvPoints)
     }

@@ -135,8 +135,8 @@
     <string name="data_stored_locally">Data is stored locally on your phone.</string>
 
     <!-- TodayScreen.kt: DiaryCard (titles reuse label_morning_plan/label_evening_summary) -->
-    <string name="no_morning_plan">No plans logged for today yet. Tap + to write some.</string>
-    <string name="no_evening_summary">No summary logged yet. Tap + to write one.</string>
+    <string name="no_morning_plan">No plans logged for today yet. Tap Log entry to write some.</string>
+    <string name="no_evening_summary">No summary logged yet. Tap Log entry to write one.</string>
 
     <!-- TodayScreen.kt: MetricGrid -->
     <string name="metric_label_resting_hr">Resting HR</string>
@@ -860,4 +860,36 @@
     <string name="screenshot_unfinished">The day is not over, so stress and Body Battery may still change.</string>
     <string name="screenshot_include_unfinished">Include them anyway</string>
     <string name="screenshot_edit_hint">An empty field means the number is not saved.</string>
+    <string name="health_score_status_missing">Not enough data</string>
+    <string name="health_score_partial">Based on %1$d of %2$d measurements. Missing ones do not lower the score.</string>
+    <string name="health_score_too_few">Needs at least %1$d of %2$d measurements. This day has %3$d.</string>
+    <string name="health_score_pending">Counts when the day is over</string>
+    <string name="health_score_missing">Missing</string>
+    <string name="hero_score_missing_description">Not enough measurements for a health score yet. Tap for details.</string>
+    <string name="heat_map_cell_description_no_score">%1$s, logged, but too few measurements for a score</string>
+    <string name="today_card_missing">Days with missing numbers</string>
+    <plurals name="missing_days_title">
+        <item quantity="one">%1$d day has missing numbers</item>
+        <item quantity="other">%1$d days have missing numbers</item>
+    </plurals>
+    <string name="missing_page_title">Days with missing numbers</string>
+    <string name="missing_intro">Last 14 days. The fastest way is screenshots of the weekly lists (7d) in Garmin Connect. Tap a day to type the numbers yourself.</string>
+    <string name="missing_pick_screenshots">Choose screenshots</string>
+    <string name="missing_none">Everything is in place for the last 14 days.</string>
+    <string name="insight_summary_ready">Ready to read</string>
+    <string name="insight_diary_empty">Nothing written today</string>
+    <string name="insight_ai_latest">Latest answer %1$s</string>
+    <string name="insight_ai_none">No answer yet</string>
+    <string name="insight_avg_heart_rate">Average %1$d bpm today</string>
+    <string name="insight_sleep_under">%1$s hours under goal over the last 14 days</string>
+    <string name="insight_sleep_over">%1$s hours over goal over the last 14 days</string>
+    <string name="insight_sleep_balanced">In balance over the last 14 days</string>
+    <string name="trend_tile_last">last %1$s</string>
+    <string name="label_screenshot_reminder">Weekly screenshots</string>
+    <string name="desc_screenshot_reminder">Sunday at 18:00, only when Garmin numbers are missing.</string>
+    <string name="screenshot_reminder_title">Time for this week\'s screenshots</string>
+    <plurals name="screenshot_reminder_text">
+        <item quantity="one">%1$d day has missing numbers. Take screenshots of the weekly lists in Garmin Connect and share them to HealthLog.</item>
+        <item quantity="other">%1$d days have missing numbers. Take screenshots of the weekly lists in Garmin Connect and share them to HealthLog.</item>
+    </plurals>
 </resources>

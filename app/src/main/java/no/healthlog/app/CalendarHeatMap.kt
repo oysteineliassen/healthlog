@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,11 +46,12 @@ private fun buildMonthGrid(month: YearMonth): List<LocalDate?> {
 }
 
 @Composable
-private fun heatMapCellColor(score: Int?): Color {
+private fun heatMapCellColor(score: Int?, hasEntry: Boolean): Color {
     val base = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
     return when {
-        score == null -> empty
+        // Registrert, men for få målinger til en score.
+        score == null -> if (hasEntry) MaterialTheme.colorScheme.outlineVariant else empty
         score < 40 -> base.copy(alpha = 0.2f)
         score < 60 -> base.copy(alpha = 0.4f)
         score < 80 -> base.copy(alpha = 0.65f)
@@ -56,10 +59,15 @@ private fun heatMapCellColor(score: Int?): Color {
     }
 }
 
-/** Hvite tall leses best på de mer mettede tealfargede cellene; mørkere tall ellers. */
+/**
+ * Mørke eller lyse tall etter hvor lys cellen faktisk blir på kortet. Temaets hovedfarge er
+ * mørk i lyst tema og lys i mørkt tema, så en fast tallfarge er uleselig i ett av dem.
+ */
 @Composable
-private fun heatMapTextColor(score: Int?): Color =
-    if (score != null && score >= 60) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+private fun heatMapTextColor(cell: Color): Color {
+    val background = cell.compositeOver(MaterialTheme.colorScheme.surfaceContainerHighest)
+    return if (background.luminance() > 0.2f) Color(0xFF00201A) else Color.White
+}
 
 /**
  * Månedsoversikt over registreringer, fargelagt etter helse-scoren den dagen - jo
@@ -70,8 +78,6 @@ private fun heatMapTextColor(score: Int?): Color =
 @Composable
 fun CalendarHeatMap(days: List<HealthDay>, onDayClick: (LocalDate) -> Unit) {
     val context = LocalContext.current
-    val sleepGoalMinutes = GoalPreferences.getSleepGoalMinutes(context)
-    val stepsGoal = GoalPreferences.getStepsGoal(context)
 
     var displayedMonth by rememberSaveable { mutableStateOf(YearMonth.now()) }
 
@@ -80,7 +86,7 @@ fun CalendarHeatMap(days: List<HealthDay>, onDayClick: (LocalDate) -> Unit) {
             runCatching { LocalDate.parse(day.date) }.getOrNull()?.let { it to day }
         }.toMap()
     }
-    val hrvRange = remember(days) { personalHrvScoreRange(days) }
+    val scorer = remember(days) { HealthScorer.forUser(context, days) }
     val cells = remember(displayedMonth) { buildMonthGrid(displayedMonth) }
     val monthLabel = displayedMonth.atDay(1)
         .format(heatMapMonthFormatter)
@@ -134,15 +140,14 @@ fun CalendarHeatMap(days: List<HealthDay>, onDayClick: (LocalDate) -> Unit) {
                         ) {
                             if (date != null) {
                                 val healthDay = byDate[date]
-                                val score = healthDay?.let { calculateHealthScore(it, sleepGoalMinutes, stepsGoal, hrvRange) }
-                                val cellDescription = if (healthDay != null) {
-                                    stringResource(
-                                        R.string.heat_map_cell_description,
-                                        date.format(dateFormatter),
-                                        score ?: 0
-                                    )
-                                } else {
-                                    stringResource(R.string.heat_map_cell_description_empty, date.format(dateFormatter))
+                                val score = scorer.score(healthDay)
+                                val cellColor = heatMapCellColor(score, hasEntry = healthDay != null)
+                                val cellDescription = when {
+                                    healthDay == null ->
+                                        stringResource(R.string.heat_map_cell_description_empty, date.format(dateFormatter))
+                                    score == null ->
+                                        stringResource(R.string.heat_map_cell_description_no_score, date.format(dateFormatter))
+                                    else -> stringResource(R.string.heat_map_cell_description, date.format(dateFormatter), score)
                                 }
 
                                 Box(
@@ -150,13 +155,13 @@ fun CalendarHeatMap(days: List<HealthDay>, onDayClick: (LocalDate) -> Unit) {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(heatMapCellColor(score))
+                                        .background(cellColor)
                                         .clickable { onDayClick(date) }
                                         .semantics { contentDescription = cellDescription }
                                 ) {
                                     Text(
                                         text = date.dayOfMonth.toString(),
-                                        color = heatMapTextColor(score),
+                                        color = heatMapTextColor(cellColor),
                                         fontSize = 11.sp
                                     )
                                 }

@@ -135,8 +135,8 @@
     <string name="data_stored_locally">Data lagres lokalt på telefonen.</string>
 
     <!-- TodayScreen.kt: DiaryCard (titlene gjenbruker label_morning_plan/label_evening_summary) -->
-    <string name="no_morning_plan">Ingen planer registrert i dag ennå. Trykk + for å skrive noen.</string>
-    <string name="no_evening_summary">Ingen oppsummering registrert ennå. Trykk + for å skrive en.</string>
+    <string name="no_morning_plan">Ingen planer registrert i dag ennå. Trykk Registrer for å skrive noen.</string>
+    <string name="no_evening_summary">Ingen oppsummering registrert ennå. Trykk Registrer for å skrive en.</string>
 
     <!-- TodayScreen.kt: MetricGrid -->
     <string name="metric_label_resting_hr">Hvilepuls</string>
@@ -860,4 +860,36 @@
     <string name="screenshot_unfinished">Dagen er ikke ferdig, så stress og Body Battery kan endre seg.</string>
     <string name="screenshot_include_unfinished">Ta dem med likevel</string>
     <string name="screenshot_edit_hint">Tomt felt betyr at tallet ikke lagres.</string>
+    <string name="health_score_status_missing">Ikke nok data</string>
+    <string name="health_score_partial">Regnet av %1$d av %2$d målinger. Målinger som mangler, trekker ikke ned.</string>
+    <string name="health_score_too_few">Trenger minst %1$d av %2$d målinger. Dagen har %3$d.</string>
+    <string name="health_score_pending">Teller når dagen er over</string>
+    <string name="health_score_missing">Mangler</string>
+    <string name="hero_score_missing_description">Ikke nok målinger til en helse-score ennå. Trykk for detaljer.</string>
+    <string name="heat_map_cell_description_no_score">%1$s, registrert, men for få målinger til en score</string>
+    <string name="today_card_missing">Dager som mangler tall</string>
+    <plurals name="missing_days_title">
+        <item quantity="one">%1$d dag mangler tall</item>
+        <item quantity="other">%1$d dager mangler tall</item>
+    </plurals>
+    <string name="missing_page_title">Dager som mangler tall</string>
+    <string name="missing_intro">Siste 14 dager. Raskest er skjermbilder av ukeslistene (7d) i Garmin Connect. Trykk på en dag for å skrive inn tallene selv.</string>
+    <string name="missing_pick_screenshots">Velg skjermbilder</string>
+    <string name="missing_none">Alt er på plass for de siste 14 dagene.</string>
+    <string name="insight_summary_ready">Klar til å leses</string>
+    <string name="insight_diary_empty">Ikke skrevet noe i dag</string>
+    <string name="insight_ai_latest">Siste svar %1$s</string>
+    <string name="insight_ai_none">Ingen svar ennå</string>
+    <string name="insight_avg_heart_rate">Snitt %1$d bpm i dag</string>
+    <string name="insight_sleep_under">%1$s timer under målet siste 14 dager</string>
+    <string name="insight_sleep_over">%1$s timer over målet siste 14 dager</string>
+    <string name="insight_sleep_balanced">I balanse siste 14 dager</string>
+    <string name="trend_tile_last">sist %1$s</string>
+    <string name="label_screenshot_reminder">Ukens skjermbilder</string>
+    <string name="desc_screenshot_reminder">Søndag kl. 18, bare når det mangler tall fra Garmin.</string>
+    <string name="screenshot_reminder_title">Tid for ukens skjermbilder</string>
+    <plurals name="screenshot_reminder_text">
+        <item quantity="one">%1$d dag mangler tall. Ta skjermbilder av ukeslistene i Garmin Connect og del dem til HealthLog.</item>
+        <item quantity="other">%1$d dager mangler tall. Ta skjermbilder av ukeslistene i Garmin Connect og del dem til HealthLog.</item>
+    </plurals>
 </resources>

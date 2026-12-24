@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import no.healthlog.app.billing.BillingManager
+import no.healthlog.app.coach.missingDays
 import no.healthlog.app.garmin.HealthConnectManager
 import no.healthlog.app.data.HealthDay
 import java.time.LocalDate
@@ -34,7 +35,9 @@ fun HealthLogApp(
     openEntryOnLaunch: Boolean = false,
     onEntryDialogConsumed: () -> Unit = {},
     openScaleOnLaunch: Boolean = false,
-    onScaleConsumed: () -> Unit = {}
+    onScaleConsumed: () -> Unit = {},
+    openMissingOnLaunch: Boolean = false,
+    onMissingConsumed: () -> Unit = {}
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Datoen skjemaet er åpent for. Festes når det åpnes, så et kveldsnotat som lagres
@@ -43,6 +46,7 @@ fun HealthLogApp(
     // Dag åpnet for redigering fra Historikk.
     var editDate by rememberSaveable { mutableStateOf<String?>(null) }
     var showScale by rememberSaveable { mutableStateOf(false) }
+    var showMissing by rememberSaveable { mutableStateOf(false) }
     // Etter lagring fra Vei deg går vi rett til kroppssammensetningen (samme som trykk på vektgrafen).
     var showBodyComposition by rememberSaveable { mutableStateOf(false) }
     val days by vm.days.collectAsState()
@@ -50,6 +54,9 @@ fun HealthLogApp(
     // Hurtigregistrering: velg skjermbilder fra Garmin Connect (ingen tillatelser trengs).
     val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         vm.importScreenshots(uris)
+    }
+    val pickScreenshots = {
+        screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     // Widgetens "+"-knapp åpner appen med et flagg om at registrerings-dialogen skal
@@ -60,6 +67,14 @@ fun HealthLogApp(
             tab = 0
             showScale = true
             onScaleConsumed()
+        }
+    }
+
+    LaunchedEffect(openMissingOnLaunch) {
+        if (openMissingOnLaunch) {
+            tab = 0
+            showMissing = true
+            onMissingConsumed()
         }
     }
 
@@ -77,6 +92,7 @@ fun HealthLogApp(
     // Registrer-dialogen (inkl. dagbok) med gårsdagens verdier på en ny dag.
     val todayDateString = LocalDate.now().toString()
     val todayEntry = days.firstOrNull { it.date == todayDateString }
+    val missing = remember(days, todayDateString) { missingDays(days, LocalDate.parse(todayDateString)) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -114,9 +130,7 @@ fun HealthLogApp(
     ) { padding ->
         Box(Modifier.padding(padding)) {
             val tabContent: @Composable () -> Unit = { when (tab) {
-                0 -> TodayScreen(todayEntry, days, billingManager, healthConnectManager, refreshKey = vm.refreshCount, fastingPeriods = vm.fastingPeriods, onWeigh = { showScale = true }, onRegister = { entryDate = LocalDate.now().toString() }, onQuickImport = {
-                    screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                })
+                0 -> TodayScreen(todayEntry, days, billingManager, healthConnectManager, refreshKey = vm.refreshCount, fastingPeriods = vm.fastingPeriods, onWeigh = { showScale = true }, onRegister = { entryDate = LocalDate.now().toString() }, onQuickImport = pickScreenshots, missingDays = missing, onShowMissing = { showMissing = true })
                 1 -> TrendsScreen(days, billingManager)
                 2 -> HistoryScreen(days = days, onOpenDay = { date -> editDate = date.toString() })
                 else -> SettingsScreen(vm, billingManager)
@@ -156,6 +170,16 @@ fun HealthLogApp(
                 }.sortedByDescending { it.date }.take(10)
             )
         }
+    }
+
+    // Før import- og redigeringssidene, så de legger seg oppå listen og du kommer tilbake hit.
+    if (showMissing) {
+        MissingDaysPage(
+            missing = missing,
+            onPickScreenshots = pickScreenshots,
+            onOpenDay = { date -> editDate = date.toString() },
+            onBack = { showMissing = false }
+        )
     }
 
     vm.screenshotImport?.let { found ->

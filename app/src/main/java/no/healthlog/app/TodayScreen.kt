@@ -6,6 +6,9 @@ import no.healthlog.app.coach.CoachPreferences
 import no.healthlog.app.coach.calculateReadiness
 import no.healthlog.app.coach.evaluateCoachMessage
 import no.healthlog.app.coach.relevantFastingPeriod
+import no.healthlog.app.coach.MissingDay
+import no.healthlog.app.coach.ReadinessLevel
+import no.healthlog.app.coach.weeklyActivity
 import no.healthlog.app.ui.ListCard
 import no.healthlog.app.ui.StatusColors
 import kotlin.math.roundToInt
@@ -74,14 +77,7 @@ import java.time.ZoneId
 fun HealthScoreCard(day: HealthDay?, modifier: Modifier = Modifier, allDays: List<HealthDay> = emptyList()) {
 
     val context = LocalContext.current
-    // Samme mål (fra Innstillinger) brukes nå overalt i appen som regner ut helse-score
-    // - se calculateHealthScore sin dokumentasjon.
-    val breakdown = calculateHealthScoreBreakdown(
-        day,
-        sleepGoalMinutes = GoalPreferences.getSleepGoalMinutes(context),
-        stepsGoal = GoalPreferences.getStepsGoal(context),
-        hrvRange = remember(allDays) { personalHrvScoreRange(allDays) }
-    )
+    val breakdown = remember(day, allDays) { HealthScorer.forUser(context, allDays).breakdown(day) }
     val score = breakdown.total
     val status = healthScoreStatus(context, score)
     var showDetail by remember { mutableStateOf(false) }
@@ -102,7 +98,7 @@ fun HealthScoreCard(day: HealthDay?, modifier: Modifier = Modifier, allDays: Lis
             Spacer(Modifier.height(10.dp))
 
             Text(
-                "$score / 100",
+                "${score ?: "–"} / 100",
                 style = MaterialTheme.typography.headlineMedium
             )
 
@@ -148,7 +144,20 @@ private fun HealthScoreDetailDialog(day: HealthDay?, breakdown: HealthScoreBreak
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.health_score_detail_total), fontWeight = FontWeight.Bold)
-                    Text("${breakdown.total} / 100", fontWeight = FontWeight.Bold)
+                    Text("${breakdown.total ?: "–"} / 100", fontWeight = FontWeight.Bold)
+                }
+
+                if (!breakdown.isComplete) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (breakdown.total != null) {
+                            stringResource(R.string.health_score_partial, breakdown.counted, breakdown.criteria.size)
+                        } else {
+                            stringResource(R.string.health_score_too_few, HEALTH_SCORE_MIN_CRITERIA, breakdown.criteria.size, breakdown.counted)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 Spacer(Modifier.height(18.dp))
@@ -190,13 +199,21 @@ private fun HealthScoreDetailRow(day: HealthDay?, criterion: HealthScoreCriterio
                 Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 Text(valueText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("${criterion.points} / ${criterion.maxPoints}", fontWeight = FontWeight.SemiBold)
+            Text(
+                when {
+                    criterion.points != null -> "${criterion.points} / $HEALTH_SCORE_MAX_POINTS"
+                    criterion.isPending -> stringResource(R.string.health_score_pending)
+                    else -> stringResource(R.string.health_score_missing)
+                },
+                fontWeight = FontWeight.SemiBold,
+                color = if (criterion.points != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Spacer(Modifier.height(6.dp))
 
         LinearProgressIndicator(
-            progress = { criterion.points / criterion.maxPoints.toFloat() },
+            progress = { (criterion.points ?: 0) / HEALTH_SCORE_MAX_POINTS.toFloat() },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
@@ -323,7 +340,9 @@ fun TodayScreen(
     fastingPeriods: List<FastingPeriod> = emptyList(),
     onWeigh: () -> Unit = {},
     onRegister: () -> Unit = {},
-    onQuickImport: () -> Unit = {}
+    onQuickImport: () -> Unit = {},
+    missingDays: List<MissingDay> = emptyList(),
+    onShowMissing: () -> Unit = {}
 ) {
     val date = LocalDate.now().format(dateFormatter)
     val context = LocalContext.current
@@ -340,27 +359,76 @@ fun TodayScreen(
     // bruker for å skjule seg, så en rad aldri åpner en tom side.
     val nowDate = LocalDate.now()
     val sleepGoalForRows = GoalPreferences.getSleepGoalMinutes(context)
-    val hasReadiness = remember(all, sleepGoalForRows) { calculateReadiness(all, nowDate, sleepGoalForRows) != null }
-    val hasCoachMessage = remember(all, nowDate) {
+    val readiness = remember(all, sleepGoalForRows) { calculateReadiness(all, nowDate, sleepGoalForRows) }
+    val coachMessage = remember(all, nowDate) {
         evaluateCoachMessage(
             all, CoachPreferences.getHistory(context), nowDate,
             sleepGoalMinutes = sleepGoalForRows, stepsGoal = GoalPreferences.getStepsGoal(context)
-        ) != null
+        )
     }
-    val hasSleepDebt = remember(all) { calculateSleepDebt(context, all) != null }
+    val sleepDebt = remember(all) { calculateSleepDebt(context, all) }
+    val fastingPeriod = relevantFastingPeriod(fastingPeriods, nowDate)
+    val weightTrend = weightChange(all)
     val insightRows = cardOrder.filter { it !in hiddenCards }.filter { id ->
         when (id) {
             "weekly_summary" -> nowDate.dayOfWeek == DayOfWeek.SUNDAY
             "monthly_summary" -> nowDate == YearMonth.from(nowDate).atEndOfMonth()
-            "fasting" -> relevantFastingPeriod(fastingPeriods, nowDate) != null
-            "readiness" -> hasReadiness
-            "coach" -> hasCoachMessage
+            "fasting" -> fastingPeriod != null
+            "readiness" -> readiness != null
+            "coach" -> coachMessage != null
             "ai_coach" -> aiCoachEnabled
-            "sleep_debt" -> hasSleepDebt
-            "weight_trend" -> weightChange(all) != null
+            "sleep_debt" -> sleepDebt != null
+            "weight_trend" -> weightTrend != null
             "diary", "score_goals", "weekly_activity", "heart_rate" -> true
-            else -> false // "summary" og "metrics" vises som fliser over
+            else -> false // "missing" og "metrics" vises over
         }
+    }
+
+    // Meldingen vises i raden, så den regnes som vist selv om du ikke åpner den - ellers
+    // ville treneren gjentatt den samme meldingen dag etter dag.
+    if ("coach" in insightRows && coachMessage != null) {
+        LaunchedEffect(coachMessage.id, nowDate) { CoachPreferences.recordShown(context, coachMessage.id, nowDate) }
+    }
+
+    /** Det viktigste fra kortet, vist rett i raden. */
+    @Composable
+    fun insightSubtitle(id: String): String? = when (id) {
+        "weekly_summary", "monthly_summary" -> stringResource(R.string.insight_summary_ready)
+        "diary" -> listOfNotNull(today?.eveningNote, today?.morningNote).firstOrNull { it.isNotBlank() }
+            ?: stringResource(R.string.insight_diary_empty)
+        "fasting" -> fastingPeriod?.let { fastingStatusText(it, nowDate) }
+        "readiness" -> readiness?.let {
+            stringResource(
+                when (it.level) {
+                    ReadinessLevel.GOOD -> R.string.readiness_level_good
+                    ReadinessLevel.MODERATE -> R.string.readiness_level_moderate
+                    ReadinessLevel.LOW -> R.string.readiness_level_low
+                }
+            )
+        }
+        "coach" -> coachMessage?.let { coachMessageText(it) }
+        "ai_coach" -> AiCoachPreferences.getAnswer(context)?.second?.let { stringResource(R.string.insight_ai_latest, it.format(shortDateFormatter)) }
+            ?: stringResource(R.string.insight_ai_none)
+        "score_goals" -> remember(today, all) { HealthScorer.forUser(context, all).score(today) }
+            .let { score -> if (score == null) healthScoreStatus(context, null) else "$score / 100 · ${healthScoreStatus(context, score)}" }
+        "weekly_activity" -> {
+            val goal = GoalPreferences.getWeeklyActivityGoal(context)
+            val week = remember(all, goal) { weeklyActivity(all, nowDate, goal) }
+            stringResource(R.string.weekly_activity_progress, week.minutes, week.goalMinutes)
+        }
+        "heart_rate" -> today?.avgHeartRate?.let { stringResource(R.string.insight_avg_heart_rate, it) }
+        "sleep_debt" -> sleepDebt?.let {
+            val hours = "%.1f".format(kotlin.math.abs(it.netHours))
+            when {
+                it.netHours > 0.5 -> stringResource(R.string.insight_sleep_under, hours)
+                it.netHours < -0.5 -> stringResource(R.string.insight_sleep_over, hours)
+                else -> stringResource(R.string.insight_sleep_balanced)
+            }
+        }
+        "weight_trend" -> weightTrend?.let {
+            stringResource(R.string.weight_trend_change, if (it <= 0) "↓" else "↑", "%.1f".format(kotlin.math.abs(it)))
+        }
+        else -> null
     }
 
     LazyColumn(
@@ -397,6 +465,10 @@ fun TodayScreen(
             TodayHeroCard(today, all, onRegister = onRegister, onShowScore = { showScoreDetail = true })
         }
 
+        if (missingDays.isNotEmpty() && "missing" !in hiddenCards) {
+            item(key = "missing") { MissingDaysRow(missingDays, onClick = onShowMissing) }
+        }
+
         if ("metrics" !in hiddenCards) {
             item(key = "metrics_title") { SectionTitle(stringResource(R.string.today_numbers_title), Modifier.padding(top = 6.dp)) }
             item(key = "metrics") { MetricGrid(today, all) }
@@ -411,6 +483,7 @@ fun TodayScreen(
                     insightRows.forEachIndexed { index, id ->
                         NavRow(
                             title = todayCardLabel(id),
+                            subtitle = insightSubtitle(id),
                             onClick = { openCard = id },
                             showDivider = index < insightRows.lastIndex
                         )
@@ -448,15 +521,9 @@ fun TodayScreen(
     }
 
     if (showScoreDetail) {
-        val context2 = LocalContext.current
         HealthScoreDetailDialog(
             day = today,
-            breakdown = calculateHealthScoreBreakdown(
-                today,
-                sleepGoalMinutes = GoalPreferences.getSleepGoalMinutes(context2),
-                stepsGoal = GoalPreferences.getStepsGoal(context2),
-                hrvRange = remember(all) { personalHrvScoreRange(all) }
-            ),
+            breakdown = remember(today, all) { HealthScorer.forUser(context, all).breakdown(today) },
             onDismiss = { showScoreDetail = false }
         )
     }

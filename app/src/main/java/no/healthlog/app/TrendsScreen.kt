@@ -461,21 +461,28 @@ fun TrendsScreen(days: List<HealthDay>, billingManager: BillingManager) {
     // Trykk åpner detaljsiden med den store grafen fra trendCards.
     val hoursUnit = stringResource(R.string.unit_hours)
     fun plain(unit: String, decimals: Int): (Float) -> String = { v -> "${formatValue(v, decimals)} $unit".trim() }
+    // Siste måling uansett periode, så en måling du ikke har registrert på en stund står
+    // med datoen sin i stedet for å se ut som et ferskt tall (eller forsvinne).
+    fun latest(selector: (HealthDay) -> Float?): TrendPoint? = sorted.asReversed().firstNotNullOfOrNull { day ->
+        val value = selector(day)
+        val date = runCatching { LocalDate.parse(day.date) }.getOrNull()
+        if (value != null && date != null && !date.isBefore(today.minusYears(1))) TrendPoint(date, value) else null
+    }
     val tiles = listOf(
-        TrendTile("hrv", stringResource(R.string.metric_label_hrv), hrvPoints, plain(stringResource(R.string.unit_ms), 0)),
-        TrendTile("resting_hr", stringResource(R.string.metric_label_resting_hr), restingHeartRatePoints, plain(stringResource(R.string.unit_bpm), 0)),
-        TrendTile("sleep", stringResource(R.string.metric_label_sleep), sleepPoints, { v -> formatDuration((v * 60).roundToInt()) }, plain(hoursUnit, 1)),
-        TrendTile("sleep_score", stringResource(R.string.metric_label_sleep_score), sleepScorePoints, plain("", 0)),
-        TrendTile("body_battery", stringResource(R.string.metric_label_body_battery), bodyBatteryPoints.map { TrendPoint(it.date, it.high) }, plain("", 0)),
-        TrendTile("stress", stringResource(R.string.metric_label_stress), stressPoints, plain("", 0)),
-        TrendTile("weight", stringResource(R.string.metric_title_weight), weightPoints, plain(stringResource(R.string.unit_kg), 1)),
-        TrendTile("body_fat", stringResource(R.string.metric_title_body_fat), bodyFatPoints, plain("%", 1)),
-        TrendTile("waist", stringResource(R.string.metric_title_waist), waistPoints, plain(stringResource(R.string.unit_cm), 1)),
-        TrendTile("steps", stringResource(R.string.metric_label_steps), stepsPoints, { v -> "%,d".format(v.roundToInt()) }),
-        TrendTile("active_minutes", stringResource(R.string.metric_label_active_minutes), activeMinutesPoints, plain(stringResource(R.string.unit_minutes), 0)),
-        TrendTile("training", stringResource(R.string.metric_label_training), trainingPoints, plain(stringResource(R.string.unit_minutes), 0)),
-        TrendTile("avg_heart_rate", stringResource(R.string.metric_label_avg_heart_rate), avgHeartRatePoints, plain(stringResource(R.string.unit_bpm), 0))
-    ).filter { it.points.isNotEmpty() && it.id in trendCardsById }
+        TrendTile("hrv", stringResource(R.string.metric_label_hrv), hrvPoints, latest { it.hrvMs?.toFloat() }, plain(stringResource(R.string.unit_ms), 0)),
+        TrendTile("resting_hr", stringResource(R.string.metric_label_resting_hr), restingHeartRatePoints, latest { it.restingHeartRate?.toFloat() }, plain(stringResource(R.string.unit_bpm), 0)),
+        TrendTile("sleep", stringResource(R.string.metric_label_sleep), sleepPoints, latest { it.sleepMinutes?.toFloat()?.div(60f) }, { v -> formatDuration((v * 60).roundToInt()) }, plain(hoursUnit, 1)),
+        TrendTile("sleep_score", stringResource(R.string.metric_label_sleep_score), sleepScorePoints, latest { it.sleepScore?.toFloat() }, plain("", 0)),
+        TrendTile("body_battery", stringResource(R.string.metric_label_body_battery), bodyBatteryPoints.map { TrendPoint(it.date, it.high) }, latest { it.bodyBatteryMax?.toFloat() }, plain("", 0)),
+        TrendTile("stress", stringResource(R.string.metric_label_stress), stressPoints, latest { it.stress?.toFloat() }, plain("", 0)),
+        TrendTile("weight", stringResource(R.string.metric_title_weight), weightPoints, latest { it.weightKg?.toFloat() }, plain(stringResource(R.string.unit_kg), 1)),
+        TrendTile("body_fat", stringResource(R.string.metric_title_body_fat), bodyFatPoints, latest { it.bodyFatPercent?.toFloat() }, plain("%", 1)),
+        TrendTile("waist", stringResource(R.string.metric_title_waist), waistPoints, latest { it.waistCm?.toFloat() }, plain(stringResource(R.string.unit_cm), 1)),
+        TrendTile("steps", stringResource(R.string.metric_label_steps), stepsPoints, latest { it.steps?.toFloat() }, { v -> "%,d".format(v.roundToInt()) }),
+        TrendTile("active_minutes", stringResource(R.string.metric_label_active_minutes), activeMinutesPoints, latest { it.activeMinutes?.toFloat() }, plain(stringResource(R.string.unit_minutes), 0)),
+        TrendTile("training", stringResource(R.string.metric_label_training), trainingPoints, latest { it.trainingMinutes?.toFloat() }, plain(stringResource(R.string.unit_minutes), 0)),
+        TrendTile("avg_heart_rate", stringResource(R.string.metric_label_avg_heart_rate), avgHeartRatePoints, latest { it.avgHeartRate?.toFloat() }, plain(stringResource(R.string.unit_bpm), 0))
+    ).filter { it.latest != null && it.id in trendCardsById }
 
     var openTrend by rememberSaveable { mutableStateOf<String?>(null) }
     var showComparison by rememberSaveable { mutableStateOf(false) }
@@ -555,20 +562,25 @@ fun TrendsScreen(days: List<HealthDay>, billingManager: BillingManager) {
                     groupTiles.chunked(2).forEach { rowTiles ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                             rowTiles.forEach { tile ->
-                                val last = tile.points.last().value
+                                val last = requireNotNull(tile.points.lastOrNull() ?: tile.latest).value
                                 val change = if (tile.points.size >= 2) last - tile.points.first().value else null
+                                val changeText = change?.let {
+                                    stringResource(
+                                        R.string.trend_tile_change,
+                                        (if (it > 0f) "+" else if (it < 0f) "−" else "") + tile.formatChange(abs(it))
+                                    )
+                                }
+                                val measured = tile.latest?.date
+                                val dateText = if (measured != null && measured.isBefore(today.minusDays(2)) && (!isMonthly || tile.points.isEmpty())) {
+                                    stringResource(R.string.trend_tile_last, measured.format(shortDateFormatter))
+                                } else null
                                 StatTile(
                                     label = tile.label,
                                     value = tile.format(last),
                                     modifier = Modifier.weight(1f),
-                                    detail = change?.let {
-                                        stringResource(
-                                            R.string.trend_tile_change,
-                                            (if (it > 0f) "+" else if (it < 0f) "−" else "") + tile.formatChange(abs(it))
-                                        )
-                                    },
+                                    detail = listOfNotNull(changeText, dateText).joinToString(" · ").ifEmpty { null },
                                     onClick = { openTrend = tile.id },
-                                    extra = { Sparkline(tile.points) }
+                                    extra = { if (tile.points.isNotEmpty()) Sparkline(tile.points) }
                                 )
                             }
                             if (rowTiles.size == 1) Spacer(Modifier.weight(1f))
@@ -656,6 +668,8 @@ private class TrendTile(
     val id: String,
     val label: String,
     val points: List<TrendPoint>,
+    /** Siste måling det siste året, også når den ligger utenfor den valgte perioden. */
+    val latest: TrendPoint?,
     val format: (Float) -> String,
     val formatChange: (Float) -> String = format
 )

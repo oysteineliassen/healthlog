@@ -202,7 +202,7 @@ fun CoachCard(all: List<HealthDay>) {
 }
 
 @Composable
-private fun coachMessageText(message: CoachMessage): String {
+internal fun coachMessageText(message: CoachMessage): String {
     val int = message.intArg ?: 0
     val dbl = message.doubleArg ?: 0.0
     return when (message.id) {

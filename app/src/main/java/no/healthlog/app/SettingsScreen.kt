@@ -4,6 +4,7 @@ import no.healthlog.app.export.TallerkenExportButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import no.healthlog.app.reminder.AiCoachReminderScheduler
+import no.healthlog.app.reminder.ScreenshotReminder
 import no.healthlog.app.coach.AiCoachPreferences
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -189,6 +190,26 @@ fun SettingsScreen(vm: HealthViewModel, billingManager: BillingManager) {
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) enableWeeklySummary() else vm.showMessage(context.getString(R.string.msg_notification_permission_denied))
+    }
+
+    var isScreenshotReminderOn by remember { mutableStateOf(ScreenshotReminder.isEnabled(context)) }
+
+    fun setScreenshotReminder(enabled: Boolean) {
+        ScreenshotReminder.setEnabled(context, enabled)
+        isScreenshotReminderOn = enabled
+        vm.showMessage(context.getString(if (enabled) R.string.msg_reminder_on else R.string.msg_reminder_off))
+    }
+
+    val screenshotPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) setScreenshotReminder(true) else vm.showMessage(context.getString(R.string.msg_notification_permission_denied))
+    }
+
+    fun onScreenshotReminderToggle(enabled: Boolean) {
+        val needsPermission = enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) screenshotPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) else setScreenshotReminder(enabled)
     }
 
     fun onWeeklySummaryToggle(enabled: Boolean) {
@@ -787,6 +808,26 @@ fun SettingsScreen(vm: HealthViewModel, billingManager: BillingManager) {
                             )
                         }
                         Switch(checked = isWeeklySummaryOn, onCheckedChange = { onWeeklySummaryToggle(it) })
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.label_screenshot_reminder), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                stringResource(R.string.desc_screenshot_reminder),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = isScreenshotReminderOn, onCheckedChange = { onScreenshotReminderToggle(it) })
                     }
                 }
             }

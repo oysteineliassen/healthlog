@@ -40,8 +40,8 @@ private const val KEY_OPTIONAL_ASKED = "hc_optional_permissions_asked_v3"
  * Det Health Connect faktisk kan gi oss fra Garmin: skritt, søvnvarighet, hvilepuls, vekt
  * og treningsøkter (varighet, en grov intensitetsvurdering, og treningstype - se
  * readRange() og mapExerciseType()). Body Battery og stress er Garmin-proprietære og
- * deles ikke via Health Connect - de forblir manuelle felt (se DayForm /
- * EntryDialog / EditHistoryDialog). HRV hentes hvis en kilde har lagt den i Health
+ * deles ikke via Health Connect - de forblir manuelle felt (se DayForm og
+ * DayFormPage). HRV hentes hvis en kilde har lagt den i Health
  * Connect (mange klokker/apper gjør det, Garmin ikke nødvendigvis) - ellers manuelt.
  */
 /** Se readRange for utregningen - sleepMinutes er allerede redusert for våken tid når stadiedata finnes. */
@@ -481,7 +481,7 @@ class HealthConnectManager(private val context: Context) {
      * aktuelle dagen (ingen faktisk klokkeslett finnes for en manuell registrering, så
      * midt på dagen er et nøytralt, entydig valg). Kaster hvis skrivetillatelsen ikke er
      * gitt ennå eller Health Connect ikke er tilgjengelig - kalleren avgjør selv om det
-     * skal feile stille (se HealthViewModel.saveManual).
+     * skal feile stille (se HealthViewModel.saveDayForm).
      */
     /**
      * Diagnose: hvordan skrittene for [date] faktisk ligger i Health Connect (lengde og

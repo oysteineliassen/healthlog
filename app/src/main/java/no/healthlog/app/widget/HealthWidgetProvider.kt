@@ -7,16 +7,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import no.healthlog.app.MainActivity
 import no.healthlog.app.R
-import no.healthlog.app.calculateHealthScore
+import no.healthlog.app.HealthScorer
 import no.healthlog.app.GoalPreferences
 import no.healthlog.app.coach.ReadinessLevel
 import no.healthlog.app.coach.calculateReadiness
-import no.healthlog.app.personalHrvScoreRange
 import no.healthlog.app.healthScoreStatus
 import no.healthlog.app.data.AppDatabase
 import no.healthlog.app.data.HealthRepository
@@ -57,7 +57,7 @@ class HealthWidgetProvider : AppWidgetProvider() {
                 val repo = HealthRepository(AppDatabase.getInstance(context).healthDayDao())
                 val today = repo.get(LocalDate.now().toString())
                 val all = repo.getAllOnce()
-                val score = calculateHealthScore(today, hrvRange = personalHrvScoreRange(all))
+                val score = HealthScorer.forUser(context, all).score(today)
                 // Dagsform når det finnes nok data, ellers score-vurderingen som før.
                 val readiness = calculateReadiness(all, LocalDate.now(), GoalPreferences.getSleepGoalMinutes(context))
                 val status = when (readiness?.level) {
@@ -68,7 +68,7 @@ class HealthWidgetProvider : AppWidgetProvider() {
                 }
 
                 val views = RemoteViews(context.packageName, R.layout.widget_health_score).apply {
-                    setTextViewText(R.id.widget_score, score.toString())
+                    setTextViewText(R.id.widget_score, score?.toString() ?: "–")
                     setTextViewText(R.id.widget_status, status)
 
                     val metric1 = WidgetPreferences.getMetric1(context, appWidgetId)
@@ -99,6 +99,9 @@ class HealthWidgetProvider : AppWidgetProvider() {
                 }
 
                 appWidgetManager.updateAppWidget(appWidgetId, views)
+            } catch (e: Exception) {
+                // Widgeten beholder det den viste sist - en feil her skal ikke stoppe appen.
+                FirebaseCrashlytics.getInstance().recordException(e)
             } finally {
                 pendingResult.finish()
             }

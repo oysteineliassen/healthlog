@@ -2,7 +2,7 @@ package no.healthlog.app.coach
 
 import no.healthlog.app.DayTags
 import no.healthlog.app.NutritionLevel
-import no.healthlog.app.calculateHealthScore
+import no.healthlog.app.HealthScorer
 import no.healthlog.app.personalHrvScoreRange
 import no.healthlog.app.data.HealthDay
 import no.healthlog.app.data.habitTagSet
@@ -384,13 +384,12 @@ internal fun buildCoachCandidates(
             facts = listOf(CoachFact.Streak(stepsStreakToday, stepsRecordBefore))
         )
     }
-    val hrvRange = personalHrvScoreRange(allDays)
-    val scoreOf = { day: HealthDay -> calculateHealthScore(day, sleepGoalMinutes, stepsGoal, hrvRange) }
-    if (streakEndingAt(byDate, today) { scoreOf(it) >= 80 } >= 3) {
+    val scorer = HealthScorer(sleepGoalMinutes, stepsGoal, personalHrvScoreRange(allDays), today)
+    if (streakEndingAt(byDate, today) { day -> scorer.score(day)?.let { it >= 80 } == true } >= 3) {
         val last3 = (0L..2L).mapNotNull { byDate[today.minusDays(it)] }
         candidates += CoachMessage(
             CoachMessageId.POSITIVE_SCORE_STREAK,
-            facts = listOf(CoachFact.RecentAverage(CoachMetric.HEALTH_SCORE, 3, last3.map { scoreOf(it) }.average()))
+            facts = listOf(CoachFact.RecentAverage(CoachMetric.HEALTH_SCORE, 3, last3.mapNotNull { scorer.score(it) }.average()))
         )
     }
 

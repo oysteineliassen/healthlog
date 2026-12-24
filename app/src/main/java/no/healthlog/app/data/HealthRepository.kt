@@ -45,7 +45,7 @@ class HealthRepository(
      * slik at sammenslåingslogikken kun finnes på ett sted.
      *
      * Felt som står i old.manualOverrides (rettet manuelt i Historikk, se
-     * HealthViewModel.saveManual) beholder alltid sin lagrede verdi her, uansett hva
+     * HealthViewModel.saveDayForm) beholder alltid sin lagrede verdi her, uansett hva
      * Health Connect nå rapporterer - en manuell rettelse av en feilregistrering skal
      * ikke bli overskrevet igjen ved neste synk.
      */

@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import no.healthlog.app.billing.BillingManager
 import no.healthlog.app.data.*
 import no.healthlog.app.garmin.HealthConnectManager
+import no.healthlog.app.reminder.ScreenshotReminder
 import no.healthlog.app.ui.HealthLogTheme
 
 class MainActivity : ComponentActivity() {
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
     // stable opp en ny aktivitet oppå den gamle.
     private val openEntryFlow = MutableStateFlow(false)
     private val openScaleFlow = MutableStateFlow(false)
+    private val openMissingFlow = MutableStateFlow(false)
 
     // Samme factory som setContent bruker - ViewModelProvider gir da tilbake SAMME
     // ViewModel-instans som Compose-skjermene, slik at onResume kan be den synke.
@@ -45,13 +47,15 @@ class MainActivity : ComponentActivity() {
         val healthConnectManager = HealthConnectManager(applicationContext)
         val billingManager = BillingManager(applicationContext)
         vmFactory = VMFactory(repo, applicationContext, healthConnectManager)
-        // Ved skjermrotasjon o.l. leveres samme intent på nytt - en delt Garmin-fil skal
-        // bare importeres første gang.
-        handleIntent(intent, importSharedFiles = savedInstanceState == null)
+        // Ved skjermrotasjon o.l. leveres samme intent på nytt. Den er allerede håndtert:
+        // en delt fil skal ikke importeres to ganger, og en side du har lukket ikke åpnes igjen.
+        if (savedInstanceState == null) handleIntent(intent)
+        ScreenshotReminder.ensureScheduled(applicationContext)
         setContent {
             val vm: HealthViewModel = viewModel(factory = vmFactory)
             val openEntryOnLaunch by openEntryFlow.collectAsState()
             val openScaleOnLaunch by openScaleFlow.collectAsState()
+            val openMissingOnLaunch by openMissingFlow.collectAsState()
 
             val useDarkTheme = when (vm.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -77,7 +81,9 @@ class MainActivity : ComponentActivity() {
                         openEntryOnLaunch = openEntryOnLaunch,
                         onEntryDialogConsumed = { openEntryFlow.value = false },
                         openScaleOnLaunch = openScaleOnLaunch,
-                        onScaleConsumed = { openScaleFlow.value = false }
+                        onScaleConsumed = { openScaleFlow.value = false },
+                        openMissingOnLaunch = openMissingOnLaunch,
+                        onMissingConsumed = { openMissingFlow.value = false }
                     )
                 }
             }
@@ -94,18 +100,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent, importSharedFiles = true)
+        handleIntent(intent)
     }
 
-    private fun handleIntent(intent: Intent, importSharedFiles: Boolean) {
-        if (importSharedFiles) {
-            val shared = sharedFileUris(intent)
-            if (shared.isNotEmpty()) {
-                val vm = ViewModelProvider(this, vmFactory)[HealthViewModel::class.java]
-                // Bilder er skjermbilder fra Garmin Connect, alt annet er Garmin-eksport.
-                if (intent.type?.startsWith("image/") == true) vm.importScreenshots(shared)
-                else vm.importGarminFiles(shared)
-            }
+    private fun handleIntent(intent: Intent) {
+        val shared = sharedFileUris(intent)
+        if (shared.isNotEmpty()) {
+            val vm = ViewModelProvider(this, vmFactory)[HealthViewModel::class.java]
+            // Bilder er skjermbilder fra Garmin Connect, alt annet er Garmin-eksport.
+            if (intent.type?.startsWith("image/") == true) vm.importScreenshots(shared)
+            else vm.importGarminFiles(shared)
         }
 
         // Health Connect sender denne når brukeren trykker "finn ut mer om hvordan
@@ -120,7 +124,7 @@ class MainActivity : ComponentActivity() {
         // App-snarveien (shortcuts.xml) setter denne via en <extra>-tag, som ikke er
         // garantert å bevare boolsk type - sjekker derfor begge representasjonene i
         // stedet for å stole blindt på getBooleanExtra alene.
-        if (importSharedFiles && intent.getBooleanExtra(EXTRA_COPY_AI_PROMPT, false)) {
+        if (intent.getBooleanExtra(EXTRA_COPY_AI_PROMPT, false)) {
             ViewModelProvider(this, vmFactory)[HealthViewModel::class.java].copyAiPromptToClipboard()
         }
 
@@ -132,6 +136,10 @@ class MainActivity : ComponentActivity() {
         // App-snarveien "Vei deg".
         if (intent.getBooleanExtra(EXTRA_OPEN_SCALE, false) || intent.getStringExtra(EXTRA_OPEN_SCALE) == "true") {
             openScaleFlow.value = true
+        }
+        // Søndagsvarselet om manglende tall.
+        if (intent.getBooleanExtra(EXTRA_OPEN_MISSING, false)) {
+            openMissingFlow.value = true
         }
     }
 
@@ -154,6 +162,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_ENTRY = "open_entry_dialog"
         /** App-snarveien "Vei deg" åpner rett til vekt-siden. */
         const val EXTRA_OPEN_SCALE = "open_scale"
+        /** Varselet om ukens skjermbilder åpner rett til listen over dager som mangler tall. */
+        const val EXTRA_OPEN_MISSING = "open_missing_days"
         /** AI-påminnelsen: kopier ukens prompt når appen åpnes. */
         const val EXTRA_COPY_AI_PROMPT = "copy_ai_prompt"
 

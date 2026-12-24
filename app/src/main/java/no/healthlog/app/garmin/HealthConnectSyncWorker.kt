@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.map
 import no.healthlog.app.data.AppDatabase
 import no.healthlog.app.data.HealthRepository
 import no.healthlog.app.widget.HealthWidgetProvider
-import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 private const val WORK_NAME = "health_connect_daily_sync"
@@ -41,15 +40,7 @@ class HealthConnectSyncWorker(
 
         return try {
             val repo = HealthRepository(AppDatabase.getInstance(applicationContext).healthDayDao())
-            val today = LocalDate.now()
-            // Henter et lite glidende vindu bakover, ikke bare i dag - Garmin/Health
-            // Connect kan synke og korrigere data (typisk skritt) med litt forsinkelse,
-            // og uten dette ville en "bare i dag"-jobb aldri gå tilbake og fange opp
-            // en verdi som ble ferdig synket etter at dagen faktisk er passert.
-            val snapshots = healthConnectManager.readRange(today.minusDays(2), today)
-            snapshots.forEach { (date, snapshot) ->
-                repo.upsertSnapshot(date.toString(), snapshot)
-            }
+            syncRecentDays(applicationContext, healthConnectManager, repo)
             HealthWidgetProvider.requestUpdate(applicationContext)
             Result.success()
         } catch (e: Exception) {

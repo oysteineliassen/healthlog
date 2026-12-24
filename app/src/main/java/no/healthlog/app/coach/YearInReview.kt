@@ -1,6 +1,6 @@
 package no.healthlog.app.coach
 
-import no.healthlog.app.calculateHealthScore
+import no.healthlog.app.HealthScorer
 import no.healthlog.app.personalHrvScoreRange
 import no.healthlog.app.data.HealthDay
 import java.time.LocalDate
@@ -43,7 +43,7 @@ fun buildYearInReview(
     sleepGoalMinutes: Int = 480,
     stepsGoal: Int = 8000
 ): YearInReviewData? {
-    val hrvRange = personalHrvScoreRange(allDays)
+    val scorer = HealthScorer(sleepGoalMinutes, stepsGoal, personalHrvScoreRange(allDays))
     val byDate = allDays.mapNotNull { day ->
         runCatching { LocalDate.parse(day.date) }.getOrNull()?.let { it to day }
     }.toMap().filterKeys { it.year == year }
@@ -68,7 +68,7 @@ fun buildYearInReview(
         for (d in dates) {
             val day = byDate.getValue(d)
             val consecutive = prev != null && d == prev!!.plusDays(1)
-            val meetsGoal = (day.steps ?: 0) >= 8000
+            val meetsGoal = (day.steps ?: 0) >= stepsGoal
             current = if (meetsGoal) (if (consecutive) current + 1 else 1) else 0
             best = max(best, current)
             prev = d
@@ -82,7 +82,7 @@ fun buildYearInReview(
         totalSteps = yearDays.sumOf { (it.steps ?: 0).toLong() },
         avgSteps = average(yearDays) { it.steps },
         avgSleepHours = average(yearDays) { it.sleepMinutes?.let { m -> m / 60.0 } },
-        avgScore = average(yearDays) { calculateHealthScore(it, sleepGoalMinutes, stepsGoal, hrvRange).toDouble() },
+        avgScore = average(yearDays) { scorer.score(it) },
         totalTrainingMinutes = yearDays.sumOf { it.trainingMinutes ?: 0 },
         mostCommonTrainingType = mostCommonType,
         highestHrv = yearDays.mapNotNull { it.hrvMs }.maxOrNull(),
