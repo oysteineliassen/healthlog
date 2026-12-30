@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import no.healthlog.app.data.HealthDay
+import no.healthlog.app.screenshot.ParsedScreenshot
 import no.healthlog.app.screenshot.ScreenshotDay
 import no.healthlog.app.ui.SubPage
 import java.time.LocalDate
@@ -284,5 +285,30 @@ private fun EditImportValueDialog(
             ) { Text(stringResource(R.string.action_ok)) }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) } }
+    )
+}
+
+/**
+ * Stresslisten har bare et tall per dag. Uten overskriften på bildet kan tallene like gjerne
+ * være noe annet (hvilepuls), så her må du bekrefte før de tas med.
+ */
+@Composable
+fun ScreenshotGuessDialog(guess: ParsedScreenshot, onAnswer: (Boolean) -> Unit) {
+    val sample = guess.days.filter { it.stress != null }.sortedByDescending { it.date }.take(4)
+    AlertDialog(
+        // Må besvares - å lukke ved et uhell ville kastet bildet uten beskjed.
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.screenshot_guess_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.screenshot_guess_body))
+                Text(
+                    sample.joinToString("\n") { "${it.date.format(shortDateFormatter)}: ${it.stress}" },
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onAnswer(true) }) { Text(stringResource(R.string.screenshot_guess_yes)) } },
+        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text(stringResource(R.string.screenshot_guess_no)) } }
     )
 }

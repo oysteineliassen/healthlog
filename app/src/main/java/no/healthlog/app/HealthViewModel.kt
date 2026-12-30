@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import no.healthlog.app.garmin.decodeFit
 import no.healthlog.app.garmin.extractFitFiles
 import no.healthlog.app.garmin.summarizeGarminFiles
+import no.healthlog.app.screenshot.ParsedScreenshot
 import no.healthlog.app.screenshot.ScreenshotDay
 import no.healthlog.app.screenshot.ScreenshotOcr
 import no.healthlog.app.screenshot.mergeScreenshotDays
@@ -126,6 +127,12 @@ class HealthViewModel(
         private set
     var screenshotImportBusy by mutableStateOf(false)
         private set
+    /** Et bilde uten overskrift som ser ut som stresslisten, og venter på svar fra deg. */
+    var screenshotGuess by mutableStateOf<ParsedScreenshot?>(null)
+        private set
+    private var readScreenshots = emptyList<ParsedScreenshot>()
+    private var unansweredGuesses = emptyList<ParsedScreenshot>()
+
     /** Antall bilder der appen ikke kjente igjen en Garmin-liste. */
     var screenshotUnreadable by mutableStateOf(0)
         private set
@@ -142,13 +149,9 @@ class HealthViewModel(
                 val parsed = withContext(Dispatchers.IO) {
                     uris.map { uri -> ScreenshotOcr.readScreenshot(appContext, uri) }
                 }
-                screenshotUnreadable = parsed.count { p -> p.screen == null || p.days.all { it.isEmpty } }
-                val merged = mergeScreenshotDays(parsed)
-                if (merged.all { it.isEmpty }) {
-                    message = appContext.getString(R.string.screenshot_none_found)
-                } else {
-                    screenshotImport = merged
-                }
+                readScreenshots = parsed.filterNot { it.isGuess }
+                unansweredGuesses = parsed.filter { it.isGuess }
+                continueScreenshotImport()
             } catch (e: Exception) {
                 FirebaseCrashlytics.getInstance().recordException(e)
                 message = appContext.getString(R.string.screenshot_ocr_failed, e.message ?: e::class.simpleName)
@@ -156,6 +159,28 @@ class HealthViewModel(
                 screenshotImportBusy = false
             }
         }
+    }
+
+    /** Spør om ett usikkert bilde om gangen, og viser oversikten når alle er avklart. */
+    private fun continueScreenshotImport() {
+        screenshotGuess = unansweredGuesses.firstOrNull()
+        if (screenshotGuess != null) return
+
+        screenshotUnreadable = readScreenshots.count { p -> p.screen == null || p.days.all { it.isEmpty } }
+        val merged = mergeScreenshotDays(readScreenshots)
+        if (merged.all { it.isEmpty }) {
+            message = appContext.getString(R.string.screenshot_none_found)
+        } else {
+            screenshotImport = merged
+        }
+    }
+
+    /** Svaret på "Er dette stresslisten?". Nei = bildet regnes som ikke gjenkjent. */
+    fun answerScreenshotGuess(isCorrect: Boolean) {
+        val guess = unansweredGuesses.firstOrNull() ?: return
+        unansweredGuesses = unansweredGuesses.drop(1)
+        readScreenshots = readScreenshots + if (isCorrect) guess else ParsedScreenshot(null, emptyList())
+        continueScreenshotImport()
     }
 
     fun cancelScreenshotImport() {

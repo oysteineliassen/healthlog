@@ -13,6 +13,10 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 /** Minste side ML Kit godtar. */
 private const val MIN_IMAGE_SIDE = 32
 
+/** Høyeste bilde som leses i ett, etter forstørring. Høyere bilder deles i striper. */
+private const val MAX_READ_HEIGHT = 2600
+private const val STRIP_OVERLAP = 200
+
 /**
  * Tekstgjenkjenning på telefonen (ML Kit via Google Play-tjenester) - bildene sendes
  * ingen steder. Må kalles utenfor hovedtråden.
@@ -25,19 +29,34 @@ object ScreenshotOcr {
             ?: return ParsedScreenshot(null, emptyList())
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            return readGarminScreenshot { region, scale -> recognizer.readLines(bitmap, region, scale) }
+            return readGarminScreenshot { region, scale ->
+                if (region != null) recognizer.readLines(bitmap, region, scale)
+                else recognizer.readWhole(bitmap, scale)
+            }
         } finally {
             recognizer.close()
             bitmap.recycle()
         }
     }
 
+    private fun TextRecognizer.readWhole(bitmap: Bitmap, scale: Int): List<OcrLine> {
+        val lines = strips(bitmap.height, MAX_READ_HEIGHT / scale, STRIP_OVERLAP).flatMap { strip ->
+            readLines(bitmap, Region(0, strip.first, bitmap.width, strip.last), scale).filter { line ->
+                // En linje som er kuttet av stripekanten kan være feillest; den står hel i
+                // nabostripen.
+                (strip.first == 0 || line.top > strip.first + 2) &&
+                    (strip.last == bitmap.height || line.bottom < strip.last - 2)
+            }
+        }
+        return withoutDuplicates(lines)
+    }
+
     /** Linjene i et utsnitt av [bitmap], lest [scale] ganger forstørret, i bildets egne koordinater. */
-    private fun TextRecognizer.readLines(bitmap: Bitmap, region: Region?, scale: Int): List<OcrLine> {
-        val left = (region?.left ?: 0).coerceIn(0, bitmap.width)
-        val top = (region?.top ?: 0).coerceIn(0, bitmap.height)
-        val width = (region?.right ?: bitmap.width).coerceIn(left, bitmap.width) - left
-        val height = (region?.bottom ?: bitmap.height).coerceIn(top, bitmap.height) - top
+    private fun TextRecognizer.readLines(bitmap: Bitmap, region: Region, scale: Int): List<OcrLine> {
+        val left = region.left.coerceIn(0, bitmap.width)
+        val top = region.top.coerceIn(0, bitmap.height)
+        val width = region.right.coerceIn(left, bitmap.width) - left
+        val height = region.bottom.coerceIn(top, bitmap.height) - top
         if (width * scale < MIN_IMAGE_SIDE || height * scale < MIN_IMAGE_SIDE) return emptyList()
 
         val cropped = Bitmap.createBitmap(bitmap, left, top, width, height)

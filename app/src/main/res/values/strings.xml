@@ -845,11 +845,11 @@
     <string name="unsaved_discard">Discard</string>
     <string name="screenshot_title">Quick import</string>
     <string name="screenshot_intro">The numbers were read from your Garmin Connect screenshots. Check them, untick any day you do not want to save, and tap Save.</string>
-    <string name="screenshot_unreadable">%1$d image(s) were not recognised as a Garmin weekly list (Sleep, HRV, Stress or Body Battery).</string>
+    <string name="screenshot_unreadable">%1$d image(s) were not recognised as a Garmin list (Sleep, HRV, Stress or Body Battery).</string>
     <string name="screenshot_save_days">Save %1$d days</string>
     <string name="screenshot_was">was</string>
     <string name="screenshot_reading">Reading the screenshots …</string>
-    <string name="screenshot_none_found">No numbers found in the screenshots. Use the weekly lists in Garmin Connect (7d) for Sleep, HRV, Stress or Body Battery.</string>
+    <string name="screenshot_none_found">No numbers found in the screenshots. Use the lists in Garmin Connect (7d or 4w) for Sleep, HRV, Stress or Body Battery.</string>
     <string name="screenshot_ocr_failed">Could not read the screenshots: %1$s. If text recognition was just installed, try again shortly.</string>
     <string name="screenshot_saved">Saved %1$d days from the screenshots</string>
     <string name="screenshot_tap_to_edit">Tap a number to correct it or fill in a missing one (red).</string>
@@ -873,7 +873,7 @@
         <item quantity="other">%1$d days have missing numbers</item>
     </plurals>
     <string name="missing_page_title">Days with missing numbers</string>
-    <string name="missing_intro">Last 14 days. The fastest way is screenshots of the weekly lists (7d) in Garmin Connect. Tap a day to type the numbers yourself.</string>
+    <string name="missing_intro">Last 14 days. The fastest way is screenshots of the lists in Garmin Connect (7d or 4w). Tap a day to type the numbers yourself.</string>
     <string name="missing_pick_screenshots">Choose screenshots</string>
     <string name="missing_none">Everything is in place for the last 14 days.</string>
     <string name="insight_summary_ready">Ready to read</string>
@@ -892,4 +892,8 @@
         <item quantity="one">%1$d day has missing numbers. Take screenshots of the weekly lists in Garmin Connect and share them to HealthLog.</item>
         <item quantity="other">%1$d days have missing numbers. Take screenshots of the weekly lists in Garmin Connect and share them to HealthLog.</item>
     </plurals>
+    <string name="screenshot_guess_title">Is this stress?</string>
+    <string name="screenshot_guess_body">One of the images has no heading, so the app is not sure what these numbers are:</string>
+    <string name="screenshot_guess_yes">Yes, stress</string>
+    <string name="screenshot_guess_no">No, skip it</string>
 </resources>

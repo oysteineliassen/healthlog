@@ -182,6 +182,9 @@ fun HealthLogApp(
         )
     }
 
+    vm.screenshotGuess?.let { guess ->
+        ScreenshotGuessDialog(guess, onAnswer = { vm.answerScreenshotGuess(it) })
+    }
     vm.screenshotImport?.let { found ->
         ScreenshotImportPage(
             found = found,

@@ -252,4 +252,86 @@ class GarminScreenshotParserTest {
     fun leapDayBelongsToTheYearThatHasIt() {
         assertEquals(LocalDate.of(2028, 2, 29), parseDate("29. februar", LocalDate.of(2029, 1, 5)))
     }
+
+    @Test
+    fun bodyBatteryIsRecognisedWithoutTheHeading() {
+        val lines = dayLabel("onsdag", "9. desember", 695) + listOf(
+            line("65", 584, 695, w = 32), line("Høyt", 563, 737, w = 52), line("9", 806, 695, w = 16), line("Lavt", 774, 737, w = 48)
+        ) + dayLabel("tirsdag", "8. desember", 874) + listOf(
+            line("40", 584, 874, w = 32), line("Høyt", 563, 916, w = 52), line("5", 806, 874, w = 16), line("Lavt", 774, 916, w = 48)
+        )
+        val parsed = readGarminScreenshot(today) { _, _ -> lines }
+        assertEquals(GarminScreen.BODY_BATTERY, parsed.screen)
+        assertEquals(false, parsed.isGuess)
+        assertEquals(listOf(65 to 9, 40 to 5), parsed.days.map { it.bodyBatteryMax to it.bodyBatteryMin })
+    }
+
+    @Test
+    fun loneNumbersWithoutAHeadingAreAGuessThatMustBeConfirmed() {
+        val lines = dayLabel("onsdag", "9. desember", 695) + line("18", 672, 715, w = 38) +
+            dayLabel("tirsdag", "8. desember", 874) + line("32", 672, 894, w = 38)
+        val parsed = readGarminScreenshot(today) { _, _ -> lines }
+        assertTrue(parsed.isGuess)
+        assertEquals(GarminScreen.STRESS, parsed.screen)
+        assertEquals(listOf(18, 32), parsed.days.map { it.stress })
+    }
+
+    @Test
+    fun aGuessIsAlsoReadAgainWhereNumbersAreMissing() {
+        val first = dayLabel("onsdag", "9. desember", 695) + line("18", 672, 715, w = 38) + dayLabel("tirsdag", "8. desember", 874)
+        val parsed = readGarminScreenshot(today) { _, scale ->
+            if (scale == 1) first else first + line("32", 672, 894, w = 38)
+        }
+        assertTrue(parsed.isGuess)
+        assertEquals(listOf(18, 32), parsed.days.map { it.stress })
+    }
+
+    @Test
+    fun stressWithItsHeadingIsNotAGuess() {
+        val lines = listOf(line("Stress", 104, 203)) +
+            dayLabel("onsdag", "9. desember", 695) + line("18", 672, 715, w = 38)
+        assertEquals(false, readGarminScreenshot(today) { _, _ -> lines }.isGuess)
+    }
+
+    @Test
+    fun otherImagesAreStillUnknown() {
+        // Datoer, men ingen tall mellom 0 og 100 - f.eks. skrittlisten.
+        val steps = dayLabel("onsdag", "9. desember", 695) + line("9 380", 640, 715, w = 90)
+        val parsed = readGarminScreenshot(today) { _, _ -> steps }
+        assertNull(parsed.screen)
+        assertTrue(parsed.days.isEmpty())
+    }
+
+    @Test
+    fun aMonthOfSleepWithoutTheHeadingIsRead() {
+        val newYear = LocalDate.of(2026, 12, 30)
+        val lines = (0..22).flatMap { i ->
+            val y = 80 + 217 * i
+            dayLabel("dag", "${30 - i}. desember", y) + listOf(
+                line("${50 + i}", 705, y, w = 42), line("Poengsum", 600, y + 42, w = 148),
+                line("6t ${i + 1}m", 883, y, w = 112), line("Varighet", 880, y + 42, w = 116)
+            )
+        }
+        val parsed = readGarminScreenshot(newYear) { _, _ -> lines }
+        assertEquals(GarminScreen.SLEEP, parsed.screen)
+        assertEquals((0..22).map { newYear.minusDays(it.toLong()) to 50 + it }, parsed.days.map { it.date to it.sleepScore })
+    }
+
+    @Test
+    fun linesReadTwiceInTheOverlapAreCountedOnce() {
+        val first = line("33 ms", 404, 595)
+        val again = line("33 ms", 405, 597)
+        val other = line("33 ms", 404, 790)
+        assertEquals(listOf(first, other), withoutDuplicates(listOf(first, again, other)))
+    }
+
+    @Test
+    fun tallImagesAreSplitIntoOverlappingStrips() {
+        assertEquals(listOf(0..2400), strips(2400, 2600, 200))
+        val strips = strips(5046, 1300, 200)
+        assertEquals(0, strips.first().first)
+        assertEquals(5046, strips.last().last)
+        strips.zipWithNext { a, b -> assertTrue(a.last - b.first >= 200) }
+        assertTrue(strips.all { it.last - it.first <= 1300 })
+    }
 }

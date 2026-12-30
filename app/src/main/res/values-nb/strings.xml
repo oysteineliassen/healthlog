@@ -845,11 +845,11 @@
     <string name="unsaved_discard">Forkast</string>
     <string name="screenshot_title">Hurtigregistrering</string>
     <string name="screenshot_intro">Tallene er lest fra skjermbildene fra Garmin Connect. Sjekk at de stemmer, fjern haken på dager du ikke vil lagre, og trykk Lagre.</string>
-    <string name="screenshot_unreadable">%1$d bilde(r) ble ikke gjenkjent som en ukesliste fra Garmin (Søvn, Pulsvariasjon, Stress eller Body Battery).</string>
+    <string name="screenshot_unreadable">%1$d bilde(r) ble ikke gjenkjent som en liste fra Garmin (Søvn, Pulsvariasjon, Stress eller Body Battery).</string>
     <string name="screenshot_save_days">Lagre %1$d dager</string>
     <string name="screenshot_was">var</string>
     <string name="screenshot_reading">Leser skjermbildene …</string>
-    <string name="screenshot_none_found">Fant ingen tall i skjermbildene. Bruk ukeslistene i Garmin Connect (7d) for Søvn, Pulsvariasjon, Stress eller Body Battery.</string>
+    <string name="screenshot_none_found">Fant ingen tall i skjermbildene. Bruk listene i Garmin Connect (7d eller 4u) for Søvn, Pulsvariasjon, Stress eller Body Battery.</string>
     <string name="screenshot_ocr_failed">Kunne ikke lese skjermbildene: %1$s. Er tekstgjenkjenningen nettopp installert, prøv igjen om litt.</string>
     <string name="screenshot_saved">Lagret %1$d dager fra skjermbildene</string>
     <string name="screenshot_tap_to_edit">Trykk på et tall for å rette det eller fylle inn et som mangler (rødt).</string>
@@ -873,7 +873,7 @@
         <item quantity="other">%1$d dager mangler tall</item>
     </plurals>
     <string name="missing_page_title">Dager som mangler tall</string>
-    <string name="missing_intro">Siste 14 dager. Raskest er skjermbilder av ukeslistene (7d) i Garmin Connect. Trykk på en dag for å skrive inn tallene selv.</string>
+    <string name="missing_intro">Siste 14 dager. Raskest er skjermbilder av listene i Garmin Connect (7d eller 4u). Trykk på en dag for å skrive inn tallene selv.</string>
     <string name="missing_pick_screenshots">Velg skjermbilder</string>
     <string name="missing_none">Alt er på plass for de siste 14 dagene.</string>
     <string name="insight_summary_ready">Klar til å leses</string>
@@ -892,4 +892,8 @@
         <item quantity="one">%1$d dag mangler tall. Ta skjermbilder av ukeslistene i Garmin Connect og del dem til HealthLog.</item>
         <item quantity="other">%1$d dager mangler tall. Ta skjermbilder av ukeslistene i Garmin Connect og del dem til HealthLog.</item>
     </plurals>
+    <string name="screenshot_guess_title">Er dette stress?</string>
+    <string name="screenshot_guess_body">Ett av bildene har ingen overskrift, så appen er usikker på hva tallene er:</string>
+    <string name="screenshot_guess_yes">Ja, stress</string>
+    <string name="screenshot_guess_no">Nei, hopp over</string>
 </resources>

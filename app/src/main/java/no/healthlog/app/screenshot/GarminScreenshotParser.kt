@@ -93,7 +93,9 @@ data class ScreenshotDay(
 data class ParsedScreenshot(
     val screen: GarminScreen?,
     val days: List<ScreenshotDay>,
-    val valueRegions: Map<LocalDate, Region> = emptyMap()
+    val valueRegions: Map<LocalDate, Region> = emptyMap(),
+    /** [screen] er en gjetning som må bekreftes: bildet har bare datoer og tall, ingen tekst som sier hva de er. */
+    val isGuess: Boolean = false
 )
 
 private val MONTHS = listOf(
@@ -116,11 +118,17 @@ private val WEEK_LABEL = Regex("""^7\s?d.*$""")
 private val HIGH_LABEL = Regex("""^(høyt|high)$""")
 private val LOW_LABEL = Regex("""^(lavt|low)$""")
 
+/**
+ * Hvilken liste bildet viser, eller null. Søvn, HRV og Body Battery kjennes også igjen på
+ * etikettene i dagskortene, så overskriften trenger ikke være med. Stresslisten har ingen
+ * etiketter - se readGarminScreenshot for hva som skjer da.
+ */
 fun detectScreen(lines: List<OcrLine>): GarminScreen? {
     val all = lines.joinToString("\n") { it.text.lowercase() }
+    fun hasLabel(label: Regex) = lines.any { label.matches(it.text.trim().lowercase()) }
     return when {
         "pulsvariasjon" in all || "over natten" in all || "hrv" in all || "overnight" in all -> GarminScreen.HRV
-        "body battery" in all -> GarminScreen.BODY_BATTERY
+        "body battery" in all || (hasLabel(HIGH_LABEL) && hasLabel(LOW_LABEL)) -> GarminScreen.BODY_BATTERY
         "stressnivå" in all || "stress level" in all || lines.any { it.text.trim().equals("stress", ignoreCase = true) } ->
             GarminScreen.STRESS
         "poengsum" in all || "varighet" in all || "søvn" in all || "sleep" in all -> GarminScreen.SLEEP
@@ -143,8 +151,13 @@ internal fun parseDate(text: String, today: LocalDate): LocalDate? {
         .firstOrNull { !it.isAfter(today) }
 }
 
-fun parseGarminScreenshot(lines: List<OcrLine>, today: LocalDate = LocalDate.now()): ParsedScreenshot {
-    val screen = detectScreen(lines) ?: return ParsedScreenshot(null, emptyList())
+fun parseGarminScreenshot(
+    lines: List<OcrLine>,
+    today: LocalDate = LocalDate.now(),
+    /** Listen det antas å være når bildet selv ikke sier det. */
+    assumed: GarminScreen? = null
+): ParsedScreenshot {
+    val screen = detectScreen(lines) ?: assumed ?: return ParsedScreenshot(null, emptyList())
     val anchors = lines.mapNotNull { line -> parseDate(line.text, today)?.let { line to it } }
         .distinctBy { it.second }
         .sortedBy { it.first.centerY }
@@ -230,6 +243,9 @@ private class Columns(private val firstX: Int, private val secondX: Int) {
  * linjer i bildets egne koordinater), og prøver igjen der tall mangler: først hele bildet
  * i dobbel størrelse, så bare tallene for hver dag som fortsatt mangler noe, kraftig
  * forstørret. Første lesing vinner alltid; nye forsøk fyller bare hull.
+ *
+ * Et bilde uten overskrift der dagene bare har ett tall hver, kan være stresslisten, men
+ * også f.eks. hvilepuls. Da leses det som stress og merkes [ParsedScreenshot.isGuess].
  */
 fun readGarminScreenshot(
     today: LocalDate = LocalDate.now(),
@@ -237,16 +253,21 @@ fun readGarminScreenshot(
 ): ParsedScreenshot {
     val firstLines = read(null, 1)
     var result = parseGarminScreenshot(firstLines, today)
+    if (result.screen == null) {
+        val guess = parseGarminScreenshot(firstLines, today, assumed = GarminScreen.STRESS)
+        if (guess.days.none { it.stress != null }) return result
+        result = guess.copy(isGuess = true)
+    }
     val screen = result.screen ?: return result
     fun incomplete() = result.days.filter { it.isIncomplete(screen) }
 
     if (result.days.isEmpty() || incomplete().isNotEmpty()) {
-        val second = parseGarminScreenshot(read(null, 2), today)
+        val second = parseGarminScreenshot(read(null, 2), today, assumed = screen)
         if (second.screen == screen) result = fillHoles(result, second)
     }
     for (day in incomplete()) {
         val region = result.valueRegions[day.date] ?: continue
-        val more = parseGarminScreenshot(firstLines + read(region, 4), today)
+        val more = parseGarminScreenshot(firstLines + read(region, 4), today, assumed = screen)
         result = fillHoles(result, more.copy(days = more.days.filter { it.date == day.date }))
     }
     return result
@@ -259,6 +280,33 @@ private fun fillHoles(first: ParsedScreenshot, second: ParsedScreenshot): Parsed
         days = first.days.map { day -> extra[day.date]?.merge(day) ?: day } + second.days.filter { it.date !in known },
         valueRegions = second.valueRegions + first.valueRegions
     )
+}
+
+/**
+ * Deler et høyt bilde i overlappende striper (topp til bunn) på høyst [maxHeight]. Et
+ * rullebilde med en måned kan være 5000 piksler høyt, og blir for tungt å forstørre i ett.
+ * [overlap] må være høyere enn en tekstlinje, så hver linje er hel i minst én stripe.
+ */
+internal fun strips(height: Int, maxHeight: Int, overlap: Int): List<IntRange> {
+    require(overlap in 0 until maxHeight)
+    if (height <= maxHeight) return listOf(0..height)
+    val starts = generateSequence(0) { it + maxHeight - overlap }.takeWhile { it + overlap < height }
+    return starts.map { it..minOf(it + maxHeight, height) }.toList()
+}
+
+/**
+ * Fjerner linjer som er lest to ganger der stripene overlapper: samme tekst på samme sted.
+ * Et tall som sto dobbelt kunne ellers sett ut som to tall i samme kort.
+ */
+internal fun withoutDuplicates(lines: List<OcrLine>): List<OcrLine> {
+    val kept = mutableListOf<OcrLine>()
+    for (line in lines) {
+        val seen = kept.any {
+            it.text == line.text && abs(it.centerX - line.centerX) <= 8 && abs(it.centerY - line.centerY) <= 8
+        }
+        if (!seen) kept += line
+    }
+    return kept
 }
 
 /** Slår sammen dagene fra flere skjermbilder, én rad per dato, nyeste dato først. */
