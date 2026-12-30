@@ -16,7 +16,7 @@ class AiCoachPromptTest {
     @Test
     fun `prompt contains goals, requested sections and one data row per day in the period`() {
         val days = listOf(
-            HealthDay(date = "2026-09-29", sleepMinutes = 350, sleepScore = 81, hrvMs = 45.0, stress = 25),
+            HealthDay(date = "2026-09-29", sleepMinutes = 377, sleepScore = 76, hrvMs = 52.0, stress = 33),
             HealthDay(date = "2026-09-28", steps = 9000),
             HealthDay(date = "2026-08-01", steps = 1) // utenfor 28 dager
         )
@@ -24,7 +24,7 @@ class AiCoachPromptTest {
         assertTrue(prompt.contains("Søvn: 8.0 timer"))
         assertTrue(prompt.contains("Vekt: 80.0 kg"))
         AI_COACH_SECTIONS.forEach { assertTrue(it, prompt.contains("## $it")) }
-        assertTrue(prompt.contains("2026-09-29;5.83;81;;;;45;;25;"))
+        assertTrue(prompt.contains("2026-09-29;6.28;76;;;;52;;33;"))
         assertTrue(prompt.contains("2026-09-28;"))
         assertFalse(prompt.contains("2026-08-01"))
         // Eldste dag først
